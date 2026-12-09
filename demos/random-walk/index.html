@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Случайное блуждание</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --ruin:#dc2626; --win:#16a34a; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 3.2em; }
+  input[type=range] { width: 100%; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  .canvas-box { position: relative; width: 100%; height: 300px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  canvas { display:block; width: 100%; height: 100%; }
+  table { border-collapse: collapse; margin-top: 10px; width: 100%; max-width: 560px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 500; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 4.4em; }
+  .hidden { display: none; }
+  .legend span { display:inline-block; margin-right: 14px; font-size: 14px; }
+  .sw { display:inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<section id="ruin">
+  <h1>Разорение игрока</h1>
+  <div class="controls">
+    <label>Стартовый капитал K: <b id="kv"></b><input id="k" type="range" min="1" max="19" value="3"></label>
+    <label>Цель N: <b id="nv"></b><input id="n" type="range" min="2" max="20" value="10"></label>
+    <label>Вероятность выигрыша p: <b id="pv"></b><input id="p" type="range" min="0.30" max="0.70" step="0.01" value="0.50"></label>
+  </div>
+  <div class="buttons">
+    <button id="walk" class="primary">Показать 5 траекторий</button>
+    <button id="sim">Симулировать 10 000 игр</button>
+  </div>
+  <div class="canvas-box"><canvas id="rc"></canvas></div>
+  <div class="legend"><span><i class="sw" style="background:var(--ruin)"></i>разорился (дошёл до 0)</span><span><i class="sw" style="background:var(--win)"></i>дошёл до N</span></div>
+  <table>
+    <tr><th></th><th>точно</th><th>симуляция</th></tr>
+    <tr><td>P(разорения)</td><td id="pe">—</td><td id="ps">—</td></tr>
+    <tr><td>Среднее число шагов</td><td id="te">—</td><td id="ts">—</td></tr>
+  </table>
+  <div class="caption" id="rcap">Каждый шаг: +1 с вероятностью p, −1 с вероятностью 1 − p. Игра кончается на 0 или на N. Точные значения — из уравнений по первому шагу.</div>
+</section>
+
+<section id="reflection" class="hidden">
+  <h1>Принцип отражения</h1>
+  <div class="controls">
+    <label>Длина пути 2n: <b id="lv"></b><input id="len" type="range" min="10" max="80" step="2" value="40"></label>
+    <label>Уровень a: <b id="av"></b><input id="lvl" type="range" min="1" max="10" value="3"></label>
+  </div>
+  <div class="buttons">
+    <button id="newpath" class="primary">Новый путь</button>
+  </div>
+  <div class="canvas-box"><canvas id="fc"></canvas></div>
+  <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>путь</span><span><i class="sw" style="background:var(--ruin)"></i>отражённый хвост</span></div>
+  <div class="caption" id="fcap"></div>
+</section>
+
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const mode = new URLSearchParams(location.search).get("mode") === "reflection" ? "reflection" : "ruin";
+if (mode === "reflection") { $("ruin").classList.add("hidden"); $("reflection").classList.remove("hidden"); }
+
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+const fmt = (x, k = 3) => Number.isFinite(x) ? x.toFixed(k).replace(".", ",") : "—";
+
+/* ---------- ruin mode ---------- */
+let paths = [];
+function params() {
+  let K = +$("k").value, N = +$("n").value;
+  if (K >= N) { K = N - 1; $("k").value = K; }
+  $("k").max = N - 1;
+  return { K, N, p: +$("p").value };
+}
+// Exact values from first-step equations: P_k = p P_{k+1} + q P_{k-1}, P_0 = 1, P_N = 0;
+// E_k = 1 + p E_{k+1} + q E_{k-1}, E_0 = E_N = 0.
+function exact({ K, N, p }) {
+  const q = 1 - p;
+  if (Math.abs(p - 0.5) < 1e-12) return { ruin: 1 - K / N, time: K * (N - K) };
+  const r = q / p, rK = Math.pow(r, K), rN = Math.pow(r, N);
+  const ruin = (rK - rN) / (1 - rN);
+  const time = K / (q - p) - (N / (q - p)) * (1 - rK) / (1 - rN);
+  return { ruin, time };
+}
+function play({ K, N, p }, keep) {
+  let x = K, t = 0; const tr = keep ? [x] : null;
+  while (x > 0 && x < N) { x += Math.random() < p ? 1 : -1; t++; if (keep) tr.push(x); if (t > 1e6) break; }
+  return { ruined: x === 0, t, tr };
+}
+function drawRuin() {
+  const { g, w, h } = setupCanvas($("rc")), P = params();
+  const pad = { l: 34, r: 10, t: 10, b: 22 };
+  const maxT = Math.max(20, ...paths.map((s) => s.tr.length - 1));
+  const X = (t) => pad.l + (w - pad.l - pad.r) * t / maxT;
+  const Y = (v) => pad.t + (h - pad.t - pad.b) * (1 - v / P.N);
+  g.clearRect(0, 0, w, h);
+  g.font = "12px system-ui"; g.fillStyle = "#6b7280";
+  g.strokeStyle = "#e5e7eb"; g.lineWidth = 1;
+  for (const v of [0, P.K, P.N]) { g.beginPath(); g.moveTo(pad.l, Y(v)); g.lineTo(w - pad.r, Y(v)); g.stroke(); g.fillText(String(v), 6, Y(v) + 4); }
+  g.fillText("шаги →", w - 60, h - 6);
+  for (const s of paths) {
+    g.strokeStyle = s.ruined ? "#dc2626" : "#16a34a"; g.lineWidth = 1.6; g.beginPath();
+    s.tr.forEach((v, t) => (t ? g.lineTo(X(t), Y(v)) : g.moveTo(X(t), Y(v)))); g.stroke();
+  }
+}
+function updateRuin(resetSim = true) {
+  const P = params();
+  $("kv").textContent = P.K; $("nv").textContent = P.N; $("pv").textContent = P.p.toFixed(2).replace(".", ",");
+  const e = exact(P); $("pe").textContent = fmt(e.ruin); $("te").textContent = fmt(e.time, 1);
+  if (resetSim) { $("ps").textContent = "—"; $("ts").textContent = "—"; paths = []; }
+  drawRuin();
+}
+$("walk").onclick = () => { const P = params(); paths = Array.from({ length: 5 }, () => play(P, true)); drawRuin(); };
+$("sim").onclick = () => {
+  const P = params(), M = 10000; let ruined = 0, steps = 0;
+  for (let i = 0; i < M; i++) { const s = play(P, false); ruined += s.ruined; steps += s.t; }
+  $("ps").textContent = fmt(ruined / M); $("ts").textContent = fmt(steps / M, 1);
+};
+for (const id of ["k", "n", "p"]) $(id).oninput = () => updateRuin(true);
+
+/* ---------- reflection mode ---------- */
+let walk = [];
+function newPath() {
+  const L = +$("len").value; walk = [0];
+  for (let i = 0; i < L; i++) walk.push(walk[walk.length - 1] + (Math.random() < 0.5 ? 1 : -1));
+}
+function drawReflection() {
+  const L = +$("len").value, a = +$("lvl").value;
+  $("lv").textContent = L; $("av").textContent = a;
+  const { g, w, h } = setupCanvas($("fc"));
+  const tau = walk.findIndex((v) => v === a);
+  const refl = walk.map((v, t) => (tau >= 0 && t >= tau ? 2 * a - v : v));
+  const lo = Math.min(-2, ...walk, ...refl), hi = Math.max(a + 2, ...walk, ...refl);
+  const pad = { l: 34, r: 10, t: 10, b: 22 };
+  const X = (t) => pad.l + (w - pad.l - pad.r) * t / L;
+  const Y = (v) => pad.t + (h - pad.t - pad.b) * (hi - v) / (hi - lo);
+  g.clearRect(0, 0, w, h); g.font = "12px system-ui"; g.fillStyle = "#6b7280"; g.lineWidth = 1;
+  g.strokeStyle = "#e5e7eb"; g.beginPath(); g.moveTo(pad.l, Y(0)); g.lineTo(w - pad.r, Y(0)); g.stroke(); g.fillText("0", 6, Y(0) + 4);
+  g.setLineDash([5, 4]); g.strokeStyle = "#9ca3af"; g.beginPath(); g.moveTo(pad.l, Y(a)); g.lineTo(w - pad.r, Y(a)); g.stroke(); g.setLineDash([]);
+  g.fillText("a", 6, Y(a) + 4);
+  if (tau >= 0) {
+    g.strokeStyle = "#dc2626"; g.lineWidth = 1.6; g.beginPath();
+    for (let t = tau; t <= L; t++) (t === tau ? g.moveTo(X(t), Y(refl[t])) : g.lineTo(X(t), Y(refl[t]))); g.stroke();
+  }
+  g.strokeStyle = "#2563eb"; g.lineWidth = 2; g.beginPath();
+  walk.forEach((v, t) => (t ? g.lineTo(X(t), Y(v)) : g.moveTo(X(t), Y(v)))); g.stroke();
+  if (tau >= 0) { g.fillStyle = "#1f2430"; g.beginPath(); g.arc(X(tau), Y(a), 4, 0, 2 * Math.PI); g.fill(); }
+  const end = walk[L];
+  const img = 2 * a - end;
+  // The reflection is a bijection between paths that touch a and end at b and paths that touch
+  // a and end at 2a - b. Whichever of b, 2a - b is >= a, the paths ending there touch a anyway.
+  const tail = end < a
+    ? `всеми путями, закончившимися в ${img}: такие пути обязательно проходят через a`
+    : (end === a ? `самим собой: конец лежит на уровне a` : `путями, которые коснулись a и закончились в ${img}; а все пути, закончившиеся в ${end}, касаются a сами`);
+  $("fcap").textContent = tau >= 0
+    ? `Путь впервые дошёл до уровня a = ${a} на шаге ${tau}. После этого момента хвост отражён относительно уровня a: конец ${end} перешёл в ${img}. Отражение взаимно однозначно сопоставляет пути, коснувшиеся уровня a и закончившиеся в ${end}, с ${tail}.`
+    : `Этот путь ни разу не дошёл до уровня a = ${a}, отражать нечего. Нажмите «Новый путь» или уменьшите a.`;
+}
+$("newpath").onclick = () => { newPath(); drawReflection(); };
+$("len").oninput = () => { newPath(); drawReflection(); };
+$("lvl").oninput = drawReflection;
+
+window.addEventListener("resize", () => (mode === "ruin" ? drawRuin() : drawReflection()));
+if (mode === "ruin") updateRuin(true); else { newPath(); drawReflection(); }
+</script>
+</body>
+</html>
