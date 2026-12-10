@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 320" width="360" height="320" font-family="system-ui, sans-serif">
+<rect width="360" height="320" fill="#ffffff"/>
+<path d="M 170 40 Q 106.7 84.5 90 160" fill="none" stroke="#9ca3af" stroke-width="3"/>
+<path d="M 170 40 Q 153.3 115.5 90 160" fill="none" stroke="#9ca3af" stroke-width="3"/>
+<path d="M 170 280 Q 153.3 204.5 90 160" fill="none" stroke="#9ca3af" stroke-width="3"/>
+<path d="M 170 280 Q 106.7 235.5 90 160" fill="none" stroke="#9ca3af" stroke-width="3"/>
+<line x1="90" y1="160" x2="290" y2="160" stroke="#9ca3af" stroke-width="3"/>
+<line x1="170" y1="40" x2="290" y2="160" stroke="#9ca3af" stroke-width="3"/>
+<line x1="170" y1="280" x2="290" y2="160" stroke="#9ca3af" stroke-width="3"/>
+<circle cx="170" cy="40" r="15" fill="#2563eb"/>
+<text x="170" y="46" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">A</text>
+<circle cx="170" cy="280" r="15" fill="#2563eb"/>
+<text x="170" y="286" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">B</text>
+<circle cx="90" cy="160" r="15" fill="#2563eb"/>
+<text x="90" y="166" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">C</text>
+<circle cx="290" cy="160" r="15" fill="#2563eb"/>
+<text x="290" y="166" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">D</text>
+<text x="180" y="312" text-anchor="middle" font-size="13" fill="#374151">A, B — берега, C, D — острова, линии — 7 мостов</text>
+</svg>

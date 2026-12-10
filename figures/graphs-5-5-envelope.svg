@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 310" width="300" height="310" font-family="system-ui, sans-serif">
+<rect width="300" height="310" fill="#ffffff"/>
+<line x1="60" y1="270" x2="240" y2="270" stroke="#9ca3af" stroke-width="3"/>
+<line x1="60" y1="270" x2="60" y2="130" stroke="#9ca3af" stroke-width="3"/>
+<line x1="240" y1="270" x2="240" y2="130" stroke="#9ca3af" stroke-width="3"/>
+<line x1="60" y1="130" x2="240" y2="130" stroke="#9ca3af" stroke-width="3"/>
+<line x1="60" y1="270" x2="150" y2="200" stroke="#9ca3af" stroke-width="3"/>
+<line x1="150" y1="200" x2="240" y2="130" stroke="#9ca3af" stroke-width="3"/>
+<line x1="240" y1="270" x2="150" y2="200" stroke="#9ca3af" stroke-width="3"/>
+<line x1="150" y1="200" x2="60" y2="130" stroke="#9ca3af" stroke-width="3"/>
+<line x1="60" y1="130" x2="150" y2="40" stroke="#9ca3af" stroke-width="3"/>
+<line x1="240" y1="130" x2="150" y2="40" stroke="#9ca3af" stroke-width="3"/>
+<circle cx="60" cy="270" r="15" fill="#2563eb"/>
+<text x="60" y="276" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">A</text>
+<circle cx="240" cy="270" r="15" fill="#2563eb"/>
+<text x="240" y="276" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">B</text>
+<circle cx="60" cy="130" r="15" fill="#2563eb"/>
+<text x="60" y="136" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">C</text>
+<circle cx="240" cy="130" r="15" fill="#2563eb"/>
+<text x="240" y="136" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">D</text>
+<circle cx="150" cy="200" r="15" fill="#2563eb"/>
+<text x="150" y="206" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">O</text>
+<circle cx="150" cy="40" r="15" fill="#2563eb"/>
+<text x="150" y="46" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">E</text>
+</svg>
