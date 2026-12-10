@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Геометрическая вероятность</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --hit:#16a34a; --miss:#9ca3af; --event:#ea580c; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 3.2em; }
+  input[type=range] { width: 100%; }
+  select { font: inherit; width: 100%; margin-top: 2px; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  .layout { display:flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .square { width: 100%; max-width: 440px; aspect-ratio: 1 / 1; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  .side { flex: 1 1 260px; min-width: 240px; }
+  canvas { display:block; width: 100%; height: 100%; }
+  .stickbox { width: 100%; height: 56px; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 500; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  .legend span { display:inline-block; margin-right: 14px; font-size: 14px; }
+  .sw { display:inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; border-radius: 3px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title"></h1>
+  <div class="controls">
+    <div id="meetingControls">
+      <label>Сколько минут ждёт каждый: <b id="wv"></b><input id="w" type="range" min="5" max="30" step="5" value="15"></label>
+      <label><input id="showB" type="checkbox"> показать событие «хотя бы один пришёл после 8:45»</label>
+    </div>
+    <div id="stickControls">
+      <label>Как ломаем палочку
+        <select id="variant">
+          <option value="two">две случайные точки сразу</option>
+          <option value="longer">ломаем, потом ломаем большую часть</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <div class="buttons">
+    <button id="add100" class="primary">Бросить 100 точек</button>
+    <button id="add1000">Бросить 1000 точек</button>
+    <button id="reset">Сбросить</button>
+  </div>
+  <div class="layout">
+    <div class="square"><canvas id="sq"></canvas></div>
+    <div class="side">
+      <div class="legend" id="legend"></div>
+      <table id="stats"></table>
+      <canvas id="stick" class="stickbox"></canvas>
+      <div class="caption" id="caption"></div>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const mode = qs.get("mode") === "stick" ? "stick" : "meeting";
+if (qs.has("w")) { const v = Math.round(+qs.get("w") / 5) * 5; if (v >= 5 && v <= 30) $("w").value = v; }
+if (qs.get("b") === "1") $("showB").checked = true;
+if (qs.get("variant") === "longer") $("variant").value = "longer";
+
+const fmt = (x) => Number.isFinite(x) ? x.toFixed(3).replace(".", ",") : "—";
+let points = [];
+
+/* Each mode maps a random point of the unit square to a category and describes the region to shade.
+   Coordinates are in [0, 1]; in the meeting mode 1 = 60 minutes after 8:00. */
+const meeting = {
+  title: "Встреча: точка в квадрате — два момента прихода",
+  sample: () => [Math.random(), Math.random()],
+  met: (x, y) => Math.abs(x - y) <= +$("w").value / 60,
+  late: (x, y) => Math.max(x, y) > 0.75,
+  xLabel: "Лёша", yLabel: "Марина",
+  ticks: [[0, "8:00"], [0.25, "8:15"], [0.5, "8:30"], [0.75, "8:45"], [1, "9:00"]],
+};
+const stick = {
+  title: "Палочка: из трёх кусков — треугольник?",
+  // Pieces of a unit stick for a point of the square, depending on the variant.
+  pieces(x, y) {
+    if ($("variant").value === "two") {
+      const a = Math.min(x, y), b = Math.max(x, y);
+      return [a, b - a, 1 - b];
+    }
+    // x: first break; y: where the longer piece is broken, as a fraction of its length.
+    const short = Math.min(x, 1 - x), long = 1 - short;
+    return [short, y * long, (1 - y) * long];
+  },
+  ok(x, y) { return this.pieces(x, y).every((p) => p < 0.5); },
+  sample: () => [Math.random(), Math.random()],
+  labels() {
+    return $("variant").value === "two"
+      ? ["первая точка", "вторая точка"]
+      : ["первый разлом", "доля большей части"];
+  },
+};
+
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+
+function shade(g, X, Y, test, colour) {
+  // Fill the region {test(x, y)} with small cells: exact enough for a picture, no formulas needed.
+  const n = 160;
+  g.fillStyle = colour;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const x = (i + 0.5) / n, y = (j + 0.5) / n;
+    if (test(x, y)) g.fillRect(X(i / n), Y((j + 1) / n), X((i + 1) / n) - X(i / n) + 0.6, Y(j / n) - Y((j + 1) / n) + 0.6);
+  }
+}
+
+function draw() {
+  const { g, w, h } = setupCanvas($("sq"));
+  const pad = { l: 44, r: 10, t: 10, b: 34 };
+  const X = (x) => pad.l + (w - pad.l - pad.r) * x;
+  const Y = (y) => pad.t + (h - pad.t - pad.b) * (1 - y);
+  g.clearRect(0, 0, w, h);
+  if (mode === "meeting") {
+    shade(g, X, Y, meeting.met, "rgba(37, 99, 235, 0.22)");
+    if ($("showB").checked) shade(g, X, Y, meeting.late, "rgba(234, 88, 12, 0.22)");
+  } else {
+    shade(g, X, Y, (x, y) => stick.ok(x, y), "rgba(22, 163, 74, 0.22)");
+  }
+  g.strokeStyle = "#1f2430"; g.lineWidth = 1.2; g.strokeRect(X(0), Y(1), X(1) - X(0), Y(0) - Y(1));
+  g.font = "12px system-ui"; g.fillStyle = "#6b7280";
+  const ticks = mode === "meeting" ? meeting.ticks : [[0, "0"], [0.5, "0,5"], [1, "1"]];
+  g.textAlign = "center";
+  for (const [v, s] of ticks) g.fillText(s, X(v), Y(0) + 15);
+  g.textAlign = "right";
+  for (const [v, s] of ticks) g.fillText(s, X(0) - 5, Y(v) + 4);
+  const [xl, yl] = mode === "meeting" ? [meeting.xLabel, meeting.yLabel] : stick.labels();
+  g.textAlign = "center"; g.fillStyle = "#1f2430"; g.font = "italic 13px system-ui";
+  g.fillText(xl, X(0.5), h - 4);
+  g.save(); g.translate(12, Y(0.5)); g.rotate(-Math.PI / 2); g.fillText(yl, 0, 0); g.restore();
+  for (const [x, y] of points) {
+    const hit = mode === "meeting" ? meeting.met(x, y) : stick.ok(x, y);
+    g.fillStyle = hit ? (mode === "meeting" ? "#2563eb" : "#16a34a") : "#9ca3af";
+    g.beginPath(); g.arc(X(x), Y(y), points.length > 600 ? 1.4 : 2.2, 0, 2 * Math.PI); g.fill();
+  }
+  drawStick();
+}
+
+function drawStick() {
+  const c = $("stick");
+  if (mode !== "stick") { c.classList.add("hidden"); return; }
+  c.classList.remove("hidden");
+  const { g, w, h } = setupCanvas(c);
+  g.clearRect(0, 0, w, h);
+  g.font = "13px system-ui"; g.fillStyle = "#6b7280"; g.textAlign = "left";
+  if (!points.length) { g.fillText("Здесь появится последняя сломанная палочка.", 0, 20); return; }
+  const [x, y] = points[points.length - 1];
+  const parts = stick.pieces(x, y), colours = ["#2563eb", "#ea580c", "#7c3aed"];
+  let at = 0;
+  for (let i = 0; i < 3; i++) {
+    const len = parts[i] * (w - 4);
+    g.fillStyle = colours[i]; g.fillRect(2 + at, 8, Math.max(len - 2, 0), 14); at += len;
+  }
+  g.fillStyle = stick.ok(x, y) ? "#16a34a" : "#6b7280";
+  g.fillText("Последняя палочка: " + parts.map((p) => p.toFixed(2).replace(".", ",")).join(" + ") +
+    (stick.ok(x, y) ? " — треугольник есть" : " — треугольника нет"), 0, 44);
+}
+
+function stats() {
+  const n = points.length, rows = [["Точек брошено", String(n)]];
+  if (mode === "meeting") {
+    const met = points.filter(([x, y]) => meeting.met(x, y)).length;
+    rows.push(["Доля «встретились»", n ? fmt(met / n) : "—"]);
+    if ($("showB").checked) {
+      const late = points.filter(([x, y]) => meeting.late(x, y)).length;
+      rows.push(["Доля «хотя бы один после 8:45»", n ? fmt(late / n) : "—"]);
+    }
+  } else {
+    const ok = points.filter(([x, y]) => stick.ok(x, y)).length;
+    rows.push(["Доля треугольников", n ? fmt(ok / n) : "—"]);
+  }
+  $("stats").innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
+}
+
+function legend() {
+  if (mode === "meeting") {
+    $("wv").textContent = $("w").value;
+    $("legend").innerHTML = '<span><i class="sw" style="background:rgba(37,99,235,.35)"></i>встретились</span>' +
+      ($("showB").checked ? '<span><i class="sw" style="background:rgba(234,88,12,.35)"></i>хотя бы один после 8:45</span>' : "");
+    $("caption").textContent = "Каждая точка квадрата — пара моментов прихода. Оба момента равномерны и независимы, поэтому точка равномерна в квадрате, а вероятность события — площадь его области. Доли в таблице — частоты по брошенным точкам: чем больше точек, тем ближе они к площадям.";
+  } else {
+    $("legend").innerHTML = '<span><i class="sw" style="background:rgba(22,163,74,.35)"></i>из кусков складывается треугольник</span>';
+    $("caption").textContent = $("variant").value === "two"
+      ? "Две точки бросают на палочку длины 1 сразу. Точка квадрата — пара мест разлома. Треугольник складывается, когда каждый кусок короче половины."
+      : "Сначала ломают в случайной точке, потом большую часть ломают в случайной точке. По горизонтали — первый разлом, по вертикали — где ломается большая часть, в долях её длины. Обе координаты равномерны и независимы.";
+  }
+}
+
+function refresh() { legend(); stats(); draw(); }
+function add(k) { for (let i = 0; i < k; i++) points.push(mode === "meeting" ? meeting.sample() : stick.sample()); refresh(); }
+
+$("title").textContent = mode === "meeting" ? meeting.title : stick.title;
+$(mode === "meeting" ? "stickControls" : "meetingControls").classList.add("hidden");
+$("add100").onclick = () => add(100);
+$("add1000").onclick = () => add(1000);
+$("reset").onclick = () => { points = []; refresh(); };
+$("w").oninput = refresh;
+$("showB").onchange = refresh;
+$("variant").onchange = () => { points = []; refresh(); };
+window.addEventListener("resize", draw);
+refresh();
+</script>
+</body>
+</html>
