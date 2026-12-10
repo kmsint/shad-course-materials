@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Линейное отображение плоскости</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --image:#16a34a; --eigen:#dc2626; --probe:#374151; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 3.2em; font-variant-numeric: tabular-nums; }
+  select, input[type=range] { width: 100%; font: inherit; }
+  .check { display:flex; align-items:center; gap: 6px; }
+  .check input { width: auto; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  .main { display:grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 12px; align-items: start; }
+  @media (max-width: 640px) { .main { grid-template-columns: 1fr; } }
+  .canvas-box { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 520px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  canvas { display:block; width: 100%; height: 100%; }
+  .side { font-size: 14px; }
+  .matrix { display:inline-grid; grid-template-columns: auto auto; gap: 2px 14px; padding: 4px 10px; border-left: 2px solid var(--fg); border-right: 2px solid var(--fg); border-radius: 4px; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+  .matrix span { text-align: right; min-width: 2.6em; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 500; }
+  .tbl { max-height: 300px; overflow-y: auto; }
+  .info p { margin: 4px 0; }
+  .hit { color: var(--eigen); font-weight: 600; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 3em; }
+  .legend span { display:inline-block; margin-right: 14px; font-size: 14px; }
+  .sw { display:inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">Линейное отображение плоскости x ↦ Ax</h1>
+  <div class="controls">
+    <label>Режим <select id="mode"><option value="map">образ сетки и окружности</option><option value="iter">итерации x, Ax, A²x, …</option></select></label>
+    <label>Пример <select id="preset"></select></label>
+    <label>a = <b id="av"></b><input id="a" type="range" min="-3" max="3" step="0.1"></label>
+    <label>b = <b id="bv"></b><input id="b" type="range" min="-3" max="3" step="0.1"></label>
+    <label>c = <b id="cv_"></b><input id="c" type="range" min="-3" max="3" step="0.1"></label>
+    <label>d = <b id="dv"></b><input id="d" type="range" min="-3" max="3" step="0.1"></label>
+    <label>Направление вектора x: <b id="tv"></b><input id="t" type="range" min="0" max="180" step="1" value="30"></label>
+    <label id="nBox">Число шагов: <b id="nv"></b><input id="n" type="range" min="0" max="20" step="1" value="0"></label>
+    <label class="check" id="normBox"><input id="norm" type="checkbox"> показывать направления (каждый Aᵏx — единичной длины)</label>
+    <label class="check" id="eigBox"><input id="eig" type="checkbox" checked> подсвечивать собственные направления</label>
+  </div>
+  <div class="buttons" id="iterButtons">
+    <button id="step" class="primary">Ещё шаг</button>
+    <button id="back">Шаг назад</button>
+    <button id="reset">С начала</button>
+  </div>
+  <div class="main">
+    <div>
+      <div class="canvas-box"><canvas id="cv"></canvas></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="side">
+      <div>A =</div>
+      <div class="matrix" id="mat"></div>
+      <div class="info" id="info"></div>
+      <div class="tbl"><table id="tbl"></table></div>
+    </div>
+  </div>
+  <div class="caption" id="cap"></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// Presets are neutral descriptions of the matrix; notes never state eigenvalues, because
+// lessons 10.2 and 10.3 ask for them. Lessons link to a preset by ?p=<id>, or set the matrix
+// directly by ?a=&b=&c=&d= (entries in [-3, 3]); ?mode=iter opens the iterations mode,
+// ?t=<degrees> sets the direction of x, ?n=<steps>, ?norm=1 shows directions only.
+const PRESETS = [
+  { id: "free", name: "свободно (двигайте ползунки)", m: [1, 0.5, 0.3, 1.5], note: "Синяя окружность и сетка — до отображения, зелёные — после. Столбцы матрицы — это образы базисных векторов e₁ и e₂." },
+  { id: "stretch", name: "растяжения вдоль осей", m: [2, 0, 0, 0.5], note: "Диагональная матрица: каждая ось переходит в себя. Поверните вектор x и найдите положения, где x и Ax лежат на одной прямой." },
+  { id: "symmetric", name: "симметричная матрица", m: [2, 1, 1, 2], note: "Окружность переходит в эллипс. Посмотрите, как расположены оси эллипса относительно подсвеченных направлений." },
+  { id: "shear", name: "сдвиг (скос)", m: [1, 1, 0, 1], note: "Горизонтальные прямые сдвигаются вдоль себя. Сколько здесь направлений, которые отображение не поворачивает?" },
+  { id: "rotation", name: "поворот на 90°", m: [0, -1, 1, 0], note: "Поворот поворачивает каждый ненулевой вектор. Попробуйте найти x, для которого Ax лежит на той же прямой." },
+  { id: "projection", name: "проекция на прямую", m: [0.5, 0.5, 0.5, 0.5], note: "Вся плоскость переходит в одну прямую, окружность сплющивается в отрезок. Какие векторы переходят в ноль?" },
+  { id: "reflection", name: "отражение", m: [0, 1, 1, 0], note: "Отражение относительно прямой меняет координаты местами. Какие векторы оно оставляет на месте, а какие разворачивает?" },
+  { id: "rowsum", name: "одинаковые суммы в строках", m: [2, 1, 0.5, 2.5], note: "Сумма элементов в каждой строке одна и та же. Поставьте x по диагонали первой четверти." },
+];
+
+const ITER_NOTE = "Серые x и синие точки x, Ax, A²x, … — один и тот же вектор после k применений A. Меняйте направление x и число шагов и следите, куда поворачивается Aᵏx; галочка «направления» убирает рост длины.";
+
+const sliders = ["a", "b", "c", "d"].map((k) => $(k));
+const params = new URLSearchParams(location.search);
+
+function num(x, digits = 2) {
+  if (!Number.isFinite(x)) return "—";
+  if (Math.abs(x) >= 1e6) return x.toExponential(2).replace(".", ",");
+  const s = x.toFixed(digits).replace(/\.?0+$/, "");
+  return (s === "-0" ? "0" : s).replace(".", ",").replace("-", "−");
+}
+
+function matrix() { return sliders.map((s) => parseFloat(s.value)); }
+function apply(m, v) { return [m[0] * v[0] + m[1] * v[1], m[2] * v[0] + m[3] * v[1]]; }
+function len(v) { return Math.hypot(v[0], v[1]); }
+
+// Real eigen-directions of a 2x2 matrix: {kind: "two" | "one" | "all" | "none", list: [{lambda, v}], re, im}.
+function eigen(m) {
+  const [a, b, c, d] = m, tr = a + d, det = a * d - b * c, disc = tr * tr - 4 * det, eps = 1e-9;
+  const vec = (l) => {
+    if (Math.abs(b) > eps || Math.abs(l - a) > eps) { const v = [b, l - a]; if (len(v) > eps) return v; }
+    if (Math.abs(c) > eps || Math.abs(l - d) > eps) { const v = [l - d, c]; if (len(v) > eps) return v; }
+    return null;
+  };
+  if (disc < -eps) return { kind: "none", list: [], re: tr / 2, im: Math.sqrt(-disc) / 2 };
+  if (Math.abs(disc) <= eps) {
+    const l = tr / 2;
+    if (Math.abs(b) <= eps && Math.abs(c) <= eps && Math.abs(a - d) <= eps) return { kind: "all", list: [{ lambda: l, v: null }] };
+    return { kind: "one", list: [{ lambda: l, v: vec(l) }] };
+  }
+  const s = Math.sqrt(disc), l1 = (tr + s) / 2, l2 = (tr - s) / 2;
+  if (Math.abs(b) <= eps && Math.abs(c) <= eps) return { kind: "two", list: [{ lambda: a, v: [1, 0] }, { lambda: d, v: [0, 1] }] };
+  return { kind: "two", list: [{ lambda: l1, v: vec(l1) }, { lambda: l2, v: vec(l2) }] };
+}
+
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+
+function niceStep(span) {
+  const raw = span / 6, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const k of [1, 2, 2.5, 5, 10]) if (raw <= k * mag) return k * mag;
+  return 10 * mag;
+}
+
+function frame(view, R) {
+  const { g, w, h } = view, pad = 6, S = (Math.min(w, h) / 2 - pad) / R;
+  const X = (x) => w / 2 + x * S, Y = (y) => h / 2 - y * S;
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = "#f0f1f4"; g.lineWidth = 1;
+  const st = niceStep(2 * R);
+  for (let t = -Math.floor(R / st) * st; t <= R + 1e-9; t += st) {
+    g.beginPath(); g.moveTo(X(t), 0); g.lineTo(X(t), h); g.stroke();
+    g.beginPath(); g.moveTo(0, Y(t)); g.lineTo(w, Y(t)); g.stroke();
+  }
+  g.strokeStyle = "#9ca3af"; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(w, Y(0)); g.stroke();
+  g.beginPath(); g.moveTo(X(0), 0); g.lineTo(X(0), h); g.stroke();
+  g.fillStyle = "#6b7280"; g.font = "12px system-ui, sans-serif";
+  g.fillText(num(st), X(st) - 6, Y(0) + 14);
+  return { g, w, h, X, Y, R };
+}
+
+function arrow(f, v, color, width, label) {
+  const { g, X, Y } = f, x = X(v[0]), y = Y(v[1]), x0 = X(0), y0 = Y(0);
+  const ang = Math.atan2(y - y0, x - x0), hl = Math.min(10, Math.hypot(x - x0, y - y0) / 2);
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = width;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x, y); g.stroke();
+  g.beginPath(); g.moveTo(x, y);
+  g.lineTo(x - hl * Math.cos(ang - 0.4), y - hl * Math.sin(ang - 0.4));
+  g.lineTo(x - hl * Math.cos(ang + 0.4), y - hl * Math.sin(ang + 0.4));
+  g.closePath(); g.fill();
+  if (label) { g.font = "13px system-ui, sans-serif"; g.fillText(label, x + 5 * Math.cos(ang) + 3, y + 5 * Math.sin(ang) - 3); }
+}
+
+function eigenLines(f, e) {
+  if (!$("eig").checked || e.kind === "none" || e.kind === "all") return;
+  const { g, X, Y, R } = f;
+  g.strokeStyle = "rgba(220, 38, 38, 0.75)"; g.lineWidth = 2; g.setLineDash([8, 5]);
+  for (const { v } of e.list) {
+    if (!v) continue;
+    const u = [v[0] / len(v), v[1] / len(v)], k = 2 * R;
+    g.beginPath(); g.moveTo(X(-k * u[0]), Y(-k * u[1])); g.lineTo(X(k * u[0]), Y(k * u[1])); g.stroke();
+  }
+  g.setLineDash([]);
+}
+
+function probe() { const t = parseFloat($("t").value) * Math.PI / 180; return [Math.cos(t), Math.sin(t)]; }
+
+// Mode «map»: the unit circle and the grid [-2, 2]^2 before (blue) and after (green) the map,
+// the columns Ae1, Ae2, a probe vector x with its image Ax, and the real eigen-directions.
+function drawMap(view, m, e) {
+  let reach = 1;
+  for (let i = 0; i < 360; i++) { const t = i * Math.PI / 180; reach = Math.max(reach, len(apply(m, [Math.cos(t), Math.sin(t)]))); }
+  const f = frame(view, Math.max(2.4, Math.min(1.15 * reach, 7))), { g, X, Y } = f;
+  const seg = (p, q, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); g.lineTo(X(q[0]), Y(q[1])); g.stroke(); };
+  for (let i = -2; i <= 2; i++) {
+    seg([i, -2], [i, 2], "rgba(37, 99, 235, 0.18)", 1); seg([-2, i], [2, i], "rgba(37, 99, 235, 0.18)", 1);
+    seg(apply(m, [i, -2]), apply(m, [i, 2]), "rgba(22, 163, 74, 0.35)", 1.2);
+    seg(apply(m, [-2, i]), apply(m, [2, i]), "rgba(22, 163, 74, 0.35)", 1.2);
+  }
+  const curve = (map, color, w) => {
+    g.strokeStyle = color; g.lineWidth = w; g.beginPath();
+    for (let i = 0; i <= 240; i++) { const t = 2 * Math.PI * i / 240, p = map([Math.cos(t), Math.sin(t)]); i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])); }
+    g.stroke();
+  };
+  curve((p) => p, "rgba(37, 99, 235, 0.7)", 1.6);
+  curve((p) => apply(m, p), "#16a34a", 2.4);
+  eigenLines(f, e);
+  arrow(f, apply(m, [1, 0]), "#15803d", 1.6, "Ae₁");
+  arrow(f, apply(m, [0, 1]), "#15803d", 1.6, "Ae₂");
+  const x = probe(), Ax = apply(m, x);
+  arrow(f, x, "#374151", 2.2, "x");
+  arrow(f, Ax, "#2563eb", 2.4, "Ax");
+}
+
+function iterate(m, n) {
+  const xs = [probe()];
+  for (let k = 0; k < n; k++) {
+    const y = apply(m, xs[xs.length - 1]);
+    xs.push(y);
+    if (!Number.isFinite(len(y)) || len(y) > 1e9) break;
+  }
+  return xs;
+}
+
+// Mode «iter»: the points x, Ax, A²x, … joined by a thin line. With «directions» every vector
+// is scaled to length 1, so one sees where the direction goes even when lengths explode or vanish.
+function drawIter(view, m, e, xs, norm) {
+  const pts = xs.map((v) => (norm && len(v) > 1e-12 ? [v[0] / len(v), v[1] / len(v)] : v));
+  const reach = Math.max(1, ...pts.map(len).filter(Number.isFinite));
+  const f = frame(view, norm ? 1.35 : Math.min(1.15 * reach, 1e9)), { g, X, Y } = f;
+  if (norm) { g.strokeStyle = "rgba(37, 99, 235, 0.35)"; g.lineWidth = 1; g.beginPath(); g.arc(X(0), Y(0), X(1) - X(0), 0, 2 * Math.PI); g.stroke(); }
+  eigenLines(f, e);
+  g.strokeStyle = "rgba(37, 99, 235, 0.45)"; g.lineWidth = 1.2; g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))));
+  g.stroke();
+  pts.forEach((p, i) => {
+    const last = i === pts.length - 1;
+    if (i === 0 || last) arrow(f, p, i === 0 ? "#374151" : "#2563eb", 2, i === 0 ? "x" : `A${sup(i)}x`);
+    g.fillStyle = i === 0 ? "#374151" : "#2563eb";
+    g.beginPath(); g.arc(X(p[0]), Y(p[1]), last || i === 0 ? 4 : 3, 0, 2 * Math.PI); g.fill();
+  });
+}
+
+function sup(k) { return k === 1 ? "" : String(k).split("").map((ch) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+ch]).join(""); }
+
+function eigenText(e) {
+  if (e.kind === "none") {
+    const im = Math.abs(e.im - 1) < 1e-9 ? "i" : `${num(e.im)}i`;
+    return `Вещественных собственных направлений нет: λ = ${Math.abs(e.re) < 1e-9 ? `±${im}` : `${num(e.re)} ± ${im}`}.`;
+  }
+  if (e.kind === "all") return `Любой ненулевой вектор собственный: A = ${num(e.list[0].lambda)}·E.`;
+  if (e.kind === "one") return `Одно собственное направление, λ = ${num(e.list[0].lambda)}.`;
+  return `Собственные направления: λ₁ = ${num(e.list[0].lambda)}, λ₂ = ${num(e.list[1].lambda)}.`;
+}
+
+const modeSel = $("mode"), presetSel = $("preset");
+for (const p of PRESETS) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; presetSel.appendChild(o); }
+
+function setMatrix(m) { sliders.forEach((s, i) => { s.value = m[i]; }); }
+
+function render() {
+  const m = matrix(), e = eigen(m), iter = modeSel.value === "iter";
+  ["a", "b", "c", "d"].forEach((k, i) => { $(k === "c" ? "cv_" : k + "v").textContent = num(m[i], 1); });
+  $("tv").textContent = `${$("t").value}°`;
+  $("nv").textContent = $("n").value;
+  $("nBox").hidden = !iter; $("normBox").hidden = !iter; $("iterButtons").hidden = !iter;
+  $("mat").innerHTML = m.map((x) => `<span>${num(x, 1)}</span>`).join("");
+  const view = setupCanvas($("cv"));
+  const x = probe(), Ax = apply(m, x), cross = x[0] * Ax[1] - x[1] * Ax[0];
+  const lines = [`<p>det A = ${num(m[0] * m[3] - m[1] * m[2])}, tr A = ${num(m[0] + m[3])}</p>`];
+  if ($("eig").checked) lines.push(`<p>${eigenText(e)}</p>`);
+  if (iter) {
+    const xs = iterate(m, parseInt($("n").value, 10));
+    drawIter(view, m, e, xs, $("norm").checked);
+    const rows = ["<tr><th>k</th><th>Aᵏx</th><th>|Aᵏx|</th></tr>"];
+    xs.forEach((v, k) => rows.push(`<tr><td>${k}</td><td>(${num(v[0])}; ${num(v[1])})</td><td>${num(len(v))}</td></tr>`));
+    $("tbl").innerHTML = rows.join("");
+    $("legend").innerHTML = '<span><i class="sw" style="background:#374151"></i>x</span><span><i class="sw" style="background:var(--accent)"></i>Aᵏx</span>' + ($("eig").checked ? '<span><i class="sw" style="background:var(--eigen)"></i>собственные направления</span>' : "");
+  } else {
+    drawMap(view, m, e);
+    $("tbl").innerHTML = "";
+    const together = Math.abs(cross) < 0.02 * Math.max(len(Ax), 1e-9) || len(Ax) < 1e-9;
+    lines.push(`<p>x = (${num(x[0])}; ${num(x[1])}), Ax = (${num(Ax[0])}; ${num(Ax[1])})</p>`);
+    lines.push(together ? '<p class="hit">x и Ax лежат на одной прямой</p>' : "<p>x и Ax не на одной прямой</p>");
+    $("legend").innerHTML = '<span><i class="sw" style="background:rgba(37,99,235,.7)"></i>до</span><span><i class="sw" style="background:var(--image)"></i>после</span><span><i class="sw" style="background:#374151"></i>x</span><span><i class="sw" style="background:var(--accent)"></i>Ax</span>' + ($("eig").checked ? '<span><i class="sw" style="background:var(--eigen)"></i>собственные направления</span>' : "");
+  }
+  $("info").innerHTML = lines.join("");
+  const p = PRESETS.find((q) => q.id === presetSel.value);
+  const note = p && p.id !== "free" && p.m.every((v, i) => Math.abs(v - m[i]) < 1e-9) ? p.note : PRESETS[0].note;
+  $("cap").textContent = iter ? ITER_NOTE : note;
+}
+
+const init = PRESETS.find((p) => p.id === params.get("p")) || PRESETS[0];
+presetSel.value = init.id;
+setMatrix(init.m);
+const fromUrl = ["a", "b", "c", "d"].map((k) => params.get(k));
+if (fromUrl.every((v) => v !== null && Number.isFinite(parseFloat(v)))) { setMatrix(fromUrl.map(parseFloat)); presetSel.value = "free"; }
+if (params.get("mode") === "iter") modeSel.value = "iter";
+if (params.has("t")) $("t").value = params.get("t");
+if (params.has("n")) $("n").value = params.get("n");
+if (params.get("norm") === "1") $("norm").checked = true;
+if (params.get("eig") === "0") $("eig").checked = false;
+
+presetSel.addEventListener("change", () => { setMatrix(PRESETS.find((p) => p.id === presetSel.value).m); render(); });
+sliders.forEach((s) => s.addEventListener("input", render));
+for (const id of ["mode", "t", "n", "norm", "eig"]) $(id).addEventListener("input", render);
+$("step").addEventListener("click", () => { $("n").value = Math.min(20, +$("n").value + 1); render(); });
+$("back").addEventListener("click", () => { $("n").value = Math.max(0, +$("n").value - 1); render(); });
+$("reset").addEventListener("click", () => { $("n").value = 0; render(); });
+window.addEventListener("resize", render);
+render();
+</script>
+</body>
+</html>
