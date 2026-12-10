@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 300" width="340" height="300" font-family="system-ui, sans-serif">
+<rect width="340" height="300" fill="#ffffff"/>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#6b7280"/></marker></defs>
+<line x1="20" y1="260" x2="330" y2="260" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+<line x1="50" y1="290" x2="50" y2="20" stroke="#6b7280" stroke-width="1.5" marker-end="url(#arr)"/>
+<text x="326" y="280" font-size="15" fill="#6b7280" text-anchor="end">Re</text>
+<text x="58" y="32" font-size="15" fill="#6b7280">Im</text>
+<text x="44" y="278" font-size="14" fill="#6b7280" text-anchor="end">0</text>
+<line x1="50" y1="260" x2="183.9" y2="211.3" stroke="#2563eb" stroke-width="2.5"/>
+<circle cx="183.9" cy="211.3" r="5" fill="#2563eb"/>
+<path d="M 84.0 260.0 A 34 34 0 0 0 81.9 248.4" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+<text x="89.1" y="256.7" font-size="14" fill="#2563eb">α</text>
+<text x="192.9" y="205.3" font-size="17" fill="#2563eb" font-weight="600">z</text>
+<line x1="50" y1="260" x2="141.0" y2="183.7" stroke="#16a34a" stroke-width="2.5"/>
+<circle cx="141.0" cy="183.7" r="5" fill="#16a34a"/>
+<path d="M 106.0 260.0 A 56 56 0 0 0 92.9 224.0" fill="none" stroke="#16a34a" stroke-width="1.8"/>
+<text x="102.6" y="232.1" font-size="14" fill="#16a34a">β</text>
+<text x="150.0" y="177.7" font-size="17" fill="#16a34a" font-weight="600">w</text>
+<line x1="50" y1="260" x2="139.1" y2="105.7" stroke="#dc2626" stroke-width="2.5"/>
+<circle cx="139.1" cy="105.7" r="5" fill="#dc2626"/>
+<path d="M 128.0 260.0 A 78 78 0 0 0 89.0 192.5" fill="none" stroke="#dc2626" stroke-width="1.8"/>
+<text x="133.7" y="257.7" font-size="14" fill="#dc2626">α + β</text>
+<text x="148.1" y="99.7" font-size="17" fill="#dc2626" font-weight="600">zw</text>
+</svg>
