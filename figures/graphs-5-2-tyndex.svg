@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 200" width="500" height="200" font-family="system-ui, sans-serif">
+<rect width="500" height="200" fill="#ffffff"/>
+<rect x="30" y="40" width="38" height="60" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+<text x="49.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">1</text>
+<text x="49.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L0</text>
+<rect x="74" y="40" width="38" height="60" rx="8" fill="#dbeafe" stroke="#2563eb"/>
+<text x="93.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">50</text>
+<text x="93.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L1</text>
+<rect x="118" y="40" width="38" height="60" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+<text x="137.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">1</text>
+<text x="137.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L2</text>
+<rect x="162" y="40" width="38" height="60" rx="8" fill="#dbeafe" stroke="#2563eb"/>
+<text x="181.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">49</text>
+<text x="181.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L3</text>
+<rect x="206" y="40" width="38" height="60" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+<text x="225.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">1</text>
+<text x="225.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L4</text>
+<rect x="250" y="40" width="38" height="60" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+<text x="269.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">1</text>
+<text x="269.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L5</text>
+<rect x="294" y="40" width="38" height="60" rx="8" fill="#dbeafe" stroke="#2563eb"/>
+<text x="313.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">49</text>
+<text x="313.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L6</text>
+<rect x="338" y="40" width="38" height="60" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+<text x="357.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">1</text>
+<text x="357.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L7</text>
+<rect x="382" y="40" width="38" height="60" rx="8" fill="#dbeafe" stroke="#2563eb"/>
+<text x="401.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">50</text>
+<text x="401.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L8</text>
+<rect x="426" y="40" width="38" height="60" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>
+<text x="445.0" y="77.0" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">1</text>
+<text x="445.0" y="28.0" text-anchor="middle" font-size="13" font-weight="400" fill="#6b7280">L9</text>
+<path d="M30 112 L30 122 L112 122 L112 112" fill="none" stroke="#16a34a" stroke-width="2.5"/>
+<text x="71.0" y="142.0" text-anchor="middle" font-size="14" font-weight="600" fill="#16a34a">≥ 51</text>
+<path d="M118 112 L118 122 L244 122 L244 112" fill="none" stroke="#16a34a" stroke-width="2.5"/>
+<text x="181.0" y="142.0" text-anchor="middle" font-size="14" font-weight="600" fill="#16a34a">≥ 51</text>
+<path d="M250 112 L250 122 L376 122 L376 112" fill="none" stroke="#16a34a" stroke-width="2.5"/>
+<text x="313.0" y="142.0" text-anchor="middle" font-size="14" font-weight="600" fill="#16a34a">≥ 51</text>
+<path d="M382 112 L382 122 L464 122 L464 112" fill="none" stroke="#16a34a" stroke-width="2.5"/>
+<text x="423.0" y="142.0" text-anchor="middle" font-size="14" font-weight="600" fill="#16a34a">≥ 51</text>
+<text x="250.0" y="180.0" text-anchor="middle" font-size="13" font-weight="400" fill="#111827">внутри больших слоёв все знакомы; соседние слои связаны полностью</text>
+</svg>
