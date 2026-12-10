@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лестница итераций</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --graph:#16a34a; --diag:#9ca3af; --fix:#dc2626; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 3.2em; font-variant-numeric: tabular-nums; }
+  select, input[type=range] { width: 100%; font: inherit; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  .main { display:grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; align-items: start; }
+  @media (max-width: 640px) { .main { grid-template-columns: 1fr; } }
+  .canvas-box { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 520px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  canvas { display:block; width: 100%; height: 100%; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 500; }
+  .tbl { max-height: 360px; overflow-y: auto; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 3em; }
+  .legend span { display:inline-block; margin-right: 14px; font-size: 14px; }
+  .sw { display:inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  .dot { display:inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">Лестница итераций x<sub>n+1</sub> = f(x<sub>n</sub>)</h1>
+  <div class="controls">
+    <label>Функция <select id="fsel"></select></label>
+    <label>Начальная точка x<sub>1</sub>: <b id="x0v"></b><input id="x0" type="range"></label>
+    <label>Число шагов: <b id="nv"></b><input id="n" type="range" min="0" max="60" step="1" value="6"></label>
+  </div>
+  <div class="buttons">
+    <button id="step" class="primary">Ещё шаг</button>
+    <button id="back">Шаг назад</button>
+    <button id="reset">С начала</button>
+  </div>
+  <div class="main">
+    <div>
+      <div class="canvas-box"><canvas id="cv"></canvas></div>
+      <div class="legend"><span><i class="sw" style="background:var(--graph)"></i>y = f(x)</span><span><i class="sw" style="background:var(--diag)"></i>y = x</span><span><i class="sw" style="background:var(--accent)"></i>лестница</span><span><i class="dot" style="background:var(--fix)"></i>неподвижные точки</span></div>
+    </div>
+    <div class="tbl"><table id="tbl"><tr><th>n</th><th>x<sub>n</sub></th></tr></table></div>
+  </div>
+  <div class="caption" id="cap"></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// Each preset: f, the visible window [lo, hi] (same on both axes), the range of x1 and its default.
+// Lessons link to a preset by id: ?f=<id>&x0=<value>&n=<steps>.
+const PRESETS = [
+  { id: "babylon", name: "½(x + 2/x) — вавилонский способ", f: (x) => (x + 2 / x) / 2, lo: 0, hi: 3, x0: [0.2, 3, 0.1, 1], note: "Неподвижная точка √2 ≈ 1,41421. Лестница почти сразу упирается в неё: верных знаков становится вдвое больше на каждом шаге." },
+  { id: "sqrt2x", name: "√(2 + x)", f: (x) => Math.sqrt(2 + x), lo: 0, hi: 3, x0: [0, 3, 0.05, 1.41], note: "Неподвижная точка 2. Члены растут и упираются в 2 снизу: последовательность монотонна и ограничена." },
+  { id: "linear", name: "x/2 + 1", f: (x) => x / 2 + 1, lo: -1, hi: 4, x0: [-1, 4, 0.1, 0], note: "Неподвижная точка 2. Расстояние до неё на каждом шаге делится пополам — с любой стороны." },
+  { id: "golden", name: "1 + 1/x", f: (x) => 1 + 1 / x, lo: 0, hi: 3, x0: [0.3, 3, 0.05, 1], note: "Неподвижная точка (1 + √5)/2 ≈ 1,618. Лестница закручивается спиралью: члены по очереди то больше, то меньше предела — последовательность не монотонна." },
+  { id: "square", name: "x²", f: (x) => x * x, lo: -1.5, hi: 2, x0: [-1.4, 1.4, 0.05, 0.9], note: "Неподвижные точки 0 и 1. Начните чуть левее 1 — лестница скатится к 0. Чуть правее — уйдёт вверх за окно: точка 1 отталкивает." },
+  { id: "twofix", name: "(x² + 2)/3", f: (x) => (x * x + 2) / 3, lo: 0, hi: 3, x0: [0, 2.6, 0.05, 0.5], note: "Неподвижные точки 1 и 2. Точка 1 притягивает, точка 2 отталкивает: возле 2 график круче прямой y = x." },
+  { id: "shad2015", name: "x²(x − 3)/4 — ШАД 2015", f: (x) => x * x * (x - 3) / 4, lo: -1.5, hi: 4.5, x0: [-1.2, 4.4, 0.05, -0.5], note: "Неподвижные точки −1, 0 и 4. От −½ члены остаются отрицательными и по модулю убывают." },
+  { id: "cubic", name: "x − x³", f: (x) => x - x * x * x, lo: -0.2, hi: 1, x0: [0, 1, 0.05, 0.5], note: "Неподвижная точка 0. Шаги становятся всё мельче: к нулю лестница подползает медленно." },
+  { id: "sin", name: "sin x", f: (x) => Math.sin(x), lo: -0.2, hi: 1.8, x0: [0, 1.57, 0.01, 1], note: "Неподвижная точка 0, и подход к ней очень медленный: график почти сливается с прямой y = x." },
+  { id: "cos", name: "cos x", f: (x) => Math.cos(x), lo: 0, hi: 1.6, x0: [0, 1.57, 0.01, 1], note: "Неподвижная точка ≈ 0,739 — корень уравнения cos x = x. Лестница закручивается спиралью." },
+];
+
+// Modes: «cobweb» is the iteration ladder. Other modes (e.g. gradient descent for lesson 9.6)
+// register here with the same interface: setup(preset), sequence(preset, x0, n), draw(view, seq).
+const MODES = {};
+const params = new URLSearchParams(location.search);
+const modeName = params.get("mode") || "cobweb";
+
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+
+function fmt(x) {
+  if (!Number.isFinite(x)) return "—";
+  if (Math.abs(x) >= 1e6) return x.toExponential(3).replace(".", ",");
+  return x.toFixed(6).replace(".", ",");
+}
+
+// Fixed points inside the window: sign changes of f(x) − x on a fine grid, refined by bisection.
+function fixedPoints(p) {
+  const out = [], N = 2000, g = (x) => p.f(x) - x;
+  let a = p.lo, ga = g(a);
+  for (let i = 1; i <= N; i++) {
+    const b = p.lo + (p.hi - p.lo) * i / N, gb = g(b);
+    if (!Number.isFinite(ga) || !Number.isFinite(gb)) { a = b; ga = gb; continue; }
+    if (ga === 0) out.push(a);
+    else if (ga * gb < 0) {
+      let l = a, r = b;
+      for (let k = 0; k < 60; k++) { const m = (l + r) / 2; (g(l) * g(m) <= 0) ? (r = m) : (l = m); }
+      out.push((l + r) / 2);
+    }
+    a = b; ga = gb;
+  }
+  return out;
+}
+
+MODES.cobweb = {
+  sequence(p, x0, n) {
+    const xs = [x0];
+    for (let i = 0; i < n; i++) {
+      const y = p.f(xs[xs.length - 1]);
+      xs.push(y);
+      if (!Number.isFinite(y) || Math.abs(y) > 1e9) break;
+    }
+    return xs;
+  },
+  draw(v, p, xs) {
+    const { g, w, h } = v, pad = 28;
+    const X = (x) => pad + (x - p.lo) / (p.hi - p.lo) * (w - 2 * pad);
+    const Y = (y) => h - pad - (y - p.lo) / (p.hi - p.lo) * (h - 2 * pad);
+    g.clearRect(0, 0, w, h);
+    // axes and grid ticks
+    g.strokeStyle = "#e5e7eb"; g.lineWidth = 1; g.fillStyle = "#6b7280"; g.font = "12px system-ui, sans-serif";
+    const step = niceStep(p.hi - p.lo);
+    for (let t = Math.ceil(p.lo / step) * step; t <= p.hi + 1e-9; t += step) {
+      g.beginPath(); g.moveTo(X(t), pad); g.lineTo(X(t), h - pad); g.stroke();
+      g.beginPath(); g.moveTo(pad, Y(t)); g.lineTo(w - pad, Y(t)); g.stroke();
+      const s = (Math.round(t * 100) / 100).toString().replace(".", ",");
+      g.fillText(s, X(t) - 6, h - pad + 16);
+      g.fillText(s, 2, Y(t) + 4);
+    }
+    g.strokeStyle = "#374151"; g.lineWidth = 1.2;
+    if (p.lo <= 0 && p.hi >= 0) {
+      g.beginPath(); g.moveTo(X(0), pad); g.lineTo(X(0), h - pad); g.stroke();
+      g.beginPath(); g.moveTo(pad, Y(0)); g.lineTo(w - pad, Y(0)); g.stroke();
+    }
+    g.save(); g.beginPath(); g.rect(pad, pad, w - 2 * pad, h - 2 * pad); g.clip();
+    // y = x
+    g.strokeStyle = "#9ca3af"; g.lineWidth = 1.5; g.setLineDash([6, 4]);
+    g.beginPath(); g.moveTo(X(p.lo), Y(p.lo)); g.lineTo(X(p.hi), Y(p.hi)); g.stroke(); g.setLineDash([]);
+    // graph of f
+    g.strokeStyle = "#16a34a"; g.lineWidth = 2.2; g.beginPath();
+    let pen = false;
+    for (let i = 0; i <= 600; i++) {
+      const x = p.lo + (p.hi - p.lo) * i / 600, y = p.f(x);
+      if (!Number.isFinite(y) || y < p.lo - 10 * (p.hi - p.lo) || y > p.hi + 10 * (p.hi - p.lo)) { pen = false; continue; }
+      pen ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)); pen = true;
+    }
+    g.stroke();
+    // Ladder: up from the x-axis at x1 to the graph, then alternately horizontal to y = x and vertical to the graph.
+    g.strokeStyle = "#2563eb"; g.lineWidth = 1.6; g.beginPath();
+    g.moveTo(X(xs[0]), Y(p.lo <= 0 && p.hi >= 0 ? 0 : p.lo));
+    g.lineTo(X(xs[0]), Y(xs[0]));
+    for (let i = 0; i + 1 < xs.length; i++) {
+      const x = xs[i], y = xs[i + 1];
+      if (!Number.isFinite(y)) break;
+      g.lineTo(X(x), Y(y)); g.lineTo(X(y), Y(y));
+    }
+    g.stroke();
+    g.fillStyle = "#2563eb"; g.beginPath(); g.arc(X(xs[0]), Y(xs[0]), 4, 0, 2 * Math.PI); g.fill();
+    // fixed points
+    g.fillStyle = "#dc2626";
+    for (const q of fixedPoints(p)) { g.beginPath(); g.arc(X(q), Y(q), 5, 0, 2 * Math.PI); g.fill(); }
+    g.restore();
+  },
+};
+
+function niceStep(span) {
+  const raw = span / 6, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * mag) return m * mag;
+  return 10 * mag;
+}
+
+const mode = MODES[modeName] || MODES.cobweb;
+const fsel = $("fsel"), x0 = $("x0"), n = $("n");
+for (const p of PRESETS) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; fsel.appendChild(o); }
+
+function preset() { return PRESETS.find((p) => p.id === fsel.value) || PRESETS[0]; }
+
+function applyPreset(keepX0) {
+  const p = preset(), [a, b, s, d] = p.x0;
+  x0.min = a; x0.max = b; x0.step = s;
+  if (!keepX0) x0.value = d;
+}
+
+function render() {
+  const p = preset(), xv = parseFloat(x0.value), steps = parseInt(n.value, 10);
+  $("x0v").textContent = fmt(xv).replace(/0+$/, "").replace(/,$/, "");
+  $("nv").textContent = steps;
+  const xs = mode.sequence(p, xv, steps);
+  mode.draw(setupCanvas($("cv")), p, xs);
+  const rows = ['<tr><th>n</th><th>x<sub>n</sub></th></tr>'];
+  xs.forEach((x, i) => rows.push(`<tr><td>${i + 1}</td><td>${fmt(x)}</td></tr>`));
+  $("tbl").innerHTML = rows.join("");
+  const last = xs[xs.length - 1];
+  const out = !Number.isFinite(last) || last < p.lo || last > p.hi;
+  $("cap").textContent = p.note + (out ? " Сейчас последний член вышел за пределы окна." : "");
+}
+
+const init = PRESETS.find((p) => p.id === params.get("f"));
+if (init) fsel.value = init.id;
+applyPreset(false);
+if (params.has("x0")) x0.value = params.get("x0");
+if (params.has("n")) n.value = params.get("n");
+
+fsel.addEventListener("change", () => { applyPreset(false); render(); });
+x0.addEventListener("input", render);
+n.addEventListener("input", render);
+$("step").addEventListener("click", () => { n.value = Math.min(+n.max, +n.value + 1); render(); });
+$("back").addEventListener("click", () => { n.value = Math.max(0, +n.value - 1); render(); });
+$("reset").addEventListener("click", () => { n.value = 0; render(); });
+window.addEventListener("resize", render);
+render();
+</script>
+</body>
+</html>
