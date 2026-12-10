@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Градиентный спуск на плоскости</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --path:#dc2626; --level:#93c5fd; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 3.2em; font-variant-numeric: tabular-nums; }
+  select, input[type=range] { width: 100%; font: inherit; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  .main { display:grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 12px; align-items: start; }
+  @media (max-width: 640px) { .main { grid-template-columns: 1fr; } }
+  .canvas-box { position: relative; width: 100%; max-width: 560px; aspect-ratio: 1 / 1; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; cursor: crosshair; }
+  canvas { display:block; width: 100%; height: 100%; }
+  .side { font-size: 14px; }
+  .formula { font-size: 15px; margin: 2px 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: right; padding: 2px 5px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 500; }
+  .tbl { height: 330px; overflow-y: auto; }
+  .status { min-height: 2.9em; margin: 6px 0; }
+  .bad { color: var(--path); font-weight: 600; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 3em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Градиентный спуск на плоскости: p<sub>k+1</sub> = p<sub>k</sub> − η∇f(p<sub>k</sub>)</h1>
+  <div class="controls">
+    <label>Функция <select id="preset"></select></label>
+    <label>Шаг η = <b id="etav"></b><input id="eta" type="range" min="0.01" max="1.2" step="0.01"></label>
+    <label>Число шагов: <b id="nv"></b><input id="n" type="range" min="0" max="80" step="1"></label>
+    <label id="aBox">a = <b id="av"></b><input id="a" type="range" min="0.2" max="8" step="0.1"></label>
+    <label id="bBox">b = <b id="bv"></b><input id="b" type="range" min="-3" max="3" step="0.1"></label>
+    <label id="cBox">c = <b id="cv_"></b><input id="c" type="range" min="0.2" max="8" step="0.1"></label>
+  </div>
+  <div class="buttons">
+    <button id="step" class="primary">Ещё шаг</button>
+    <button id="back">Шаг назад</button>
+    <button id="reset">С начала</button>
+  </div>
+  <div class="main">
+    <div>
+      <div class="canvas-box"><canvas id="cv"></canvas></div>
+      <div class="caption" id="cap"></div>
+    </div>
+    <div class="side">
+      <div class="formula" id="formula"></div>
+      <div class="status" id="status"></div>
+      <div class="tbl"><table id="tbl"></table></div>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// Preset notes describe the picture only. They never state a threshold step or eigenvalues:
+// lesson 13.1 asks the student to find them on paper.
+const R = 3; // the window is [-R, R]^2
+const PRESETS = [
+  { id: "bowl", name: "круглая чаша", text: "f = ½(x² + y²)", note: "Линии уровня — окружности. Градиент смотрит по радиусу, и спуск идёт к центру по прямой.",
+    f: (x, y) => 0.5 * (x * x + y * y), g: (x, y) => [x, y], start: [-2.4, 1.6] },
+  { id: "long", name: "вытянутая чаша", text: "f = ½(x² + 6y²)", note: "Линии уровня вытянуты вдоль оси x. Сравните, как быстро уменьшаются x и y, и увеличивайте шаг.",
+    f: (x, y) => 0.5 * (x * x + 6 * y * y), g: (x, y) => [x, 6 * y], start: [-2.6, 1.2] },
+  { id: "tilted", name: "наклонная чаша", text: "f = ½(3x² + 4xy + 3y²)", note: "Эллипсы повёрнуты: координаты больше не независимы, но картина та же, что у вытянутой чаши.",
+    f: (x, y) => 0.5 * (3 * x * x + 4 * x * y + 3 * y * y), g: (x, y) => [3 * x + 2 * y, 2 * x + 3 * y], start: [-2.4, 0.4] },
+  { id: "custom", name: "своя квадратичная", text: "f = ½(ax² + 2bxy + cy²)", note: "Задайте коэффициенты сами. Если линии уровня перестали быть эллипсами, у функции нет минимума.",
+    f: null, g: null, start: [-2.4, 1.6] },
+  { id: "saddle", name: "седло и две ямы", text: "f = ½x² − y² + ¼y⁴", note: "В начале координат седло, ямы — в точках (0, ±√2). Щёлкните ровно по оси x и рядом с ней.",
+    f: (x, y) => 0.5 * x * x - y * y + 0.25 * y ** 4, g: (x, y) => [x, -2 * y + y ** 3], start: [-2.4, 0] },
+];
+
+const params = new URLSearchParams(location.search);
+const presetSel = $("preset");
+for (const p of PRESETS) presetSel.add(new Option(p.name, p.id));
+let start = null;
+
+function num(name, def, lo, hi) {
+  const v = parseFloat(params.get(name));
+  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+}
+presetSel.value = PRESETS.some((p) => p.id === params.get("f")) ? params.get("f") : "long";
+$("eta").value = num("eta", 0.25, 0.01, 1.2);
+$("n").value = num("n", 12, 0, 80);
+$("a").value = num("a", 1, 0.2, 8);
+$("b").value = num("b", 0, -3, 3);
+$("c").value = num("c", 4, 0.2, 8);
+if (params.has("x0") && params.has("y0")) start = [num("x0", 0, -R, R), num("y0", 0, -R, R)];
+
+function current() {
+  const p = PRESETS.find((q) => q.id === presetSel.value);
+  if (p.id !== "custom") return p;
+  const a = +$("a").value, b = +$("b").value, c = +$("c").value;
+  return { ...p, f: (x, y) => 0.5 * (a * x * x + 2 * b * x * y + c * y * y), g: (x, y) => [a * x + b * y, b * x + c * y],
+           text: `f = ½(${fmt(a, 1)}x² ${b < 0 ? "−" : "+"} ${fmt(Math.abs(2 * b), 1)}xy + ${fmt(c, 1)}y²)` };
+}
+
+function fmt(v, d) {
+  if (!Number.isFinite(v)) return "∞";
+  if (Math.abs(v) >= 1e5) return v.toExponential(2).replace("-", "−");
+  return v.toFixed(d).replace("-", "−");
+}
+
+function run(p, eta, n) {
+  const pts = [start || p.start];
+  let diverged = false;
+  for (let k = 0; k < n; k++) {
+    const [x, y] = pts[pts.length - 1];
+    const [gx, gy] = p.g(x, y);
+    const nx = x - eta * gx, ny = y - eta * gy;
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || Math.abs(nx) + Math.abs(ny) > 1e8) { diverged = true; break; }
+    pts.push([nx, ny]);
+  }
+  return { pts, diverged };
+}
+
+// Contour lines by marching squares on a grid; the levels are spread between the smallest value
+// on the grid and a high quantile, so every function gets a readable map.
+function contours(ctx, p, toPx) {
+  const N = 90, vals = [];
+  const xs = (i) => -R + (2 * R * i) / N;
+  for (let j = 0; j <= N; j++) { const row = []; for (let i = 0; i <= N; i++) row.push(p.f(xs(i), xs(j))); vals.push(row); }
+  const flat = vals.flat().slice().sort((u, v) => u - v);
+  const lo = flat[0], hi = flat[Math.floor(flat.length * 0.9)];
+  const L = 14, levels = [];
+  for (let k = 1; k <= L; k++) { const t = k / (L + 1); levels.push(lo + (hi - lo) * t * t); }
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--level");
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for (const c of levels) {
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const v = [vals[j][i], vals[j][i + 1], vals[j + 1][i + 1], vals[j + 1][i]];
+      const P = [[xs(i), xs(j)], [xs(i + 1), xs(j)], [xs(i + 1), xs(j + 1)], [xs(i), xs(j + 1)]];
+      const cut = [];
+      for (let e = 0; e < 4; e++) {
+        const a = v[e], b = v[(e + 1) % 4];
+        if ((a < c) !== (b < c)) {
+          const t = (c - a) / (b - a), A = P[e], B = P[(e + 1) % 4];
+          cut.push([A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])]);
+        }
+      }
+      for (let q = 0; q + 1 < cut.length; q += 2) {
+        const [x1, y1] = toPx(cut[q]), [x2, y2] = toPx(cut[q + 1]);
+        ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      }
+    }
+  }
+  ctx.stroke();
+}
+
+function render() {
+  const p = current(), eta = +$("eta").value, n = +$("n").value;
+  $("etav").textContent = fmt(eta, 2);
+  $("nv").textContent = n;
+  $("av").textContent = fmt(+$("a").value, 1);
+  $("bv").textContent = fmt(+$("b").value, 1);
+  $("cv_").textContent = fmt(+$("c").value, 1);
+  for (const id of ["aBox", "bBox", "cBox"]) $(id).hidden = p.id !== "custom";
+  $("formula").textContent = p.text;
+  $("cap").textContent = p.note + " Щелчок по карте задаёт начальную точку.";
+
+  const cv = $("cv"), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = r.width, H = r.height;
+  const toPx = ([x, y]) => [((x + R) / (2 * R)) * W, ((R - y) / (2 * R)) * H];
+  ctx.clearRect(0, 0, W, H);
+  // axes
+  ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+  ctx.fillStyle = "#9ca3af"; ctx.font = "12px system-ui, sans-serif";
+  for (let k = -R + 1; k <= R - 1; k++) if (k) {
+    const [px] = toPx([k, 0]), [, py] = toPx([0, k]);
+    ctx.fillText(String(k).replace("-", "−"), px - 4, H / 2 + 14);
+    ctx.fillText(String(k).replace("-", "−"), W / 2 + 4, py + 4);
+  }
+  contours(ctx, p, toPx);
+
+  const { pts, diverged } = run(p, eta, n);
+  const path = getComputedStyle(document.body).getPropertyValue("--path");
+  ctx.strokeStyle = path; ctx.lineWidth = 2;
+  ctx.beginPath();
+  pts.forEach((q, k) => { const [x, y] = toPx(q); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+  ctx.stroke();
+  pts.forEach((q, k) => {
+    const [x, y] = toPx(q);
+    if (Math.abs(x) > 4 * W || Math.abs(y) > 4 * H) return;
+    ctx.fillStyle = k === 0 ? "#111827" : path;
+    ctx.beginPath(); ctx.arc(x, y, k === 0 ? 5 : 3.2, 0, 2 * Math.PI); ctx.fill();
+  });
+
+  const last = pts[pts.length - 1];
+  const out = Math.abs(last[0]) > R || Math.abs(last[1]) > R;
+  const st = $("status");
+  if (diverged) st.innerHTML = '<span class="bad">Спуск разошёлся: точки улетели в бесконечность.</span>';
+  else if (out) st.innerHTML = '<span class="bad">Последняя точка вне карты.</span>';
+  else {
+    const [gx, gy] = p.g(last[0], last[1]);
+    st.textContent = `После ${pts.length - 1} шагов: f = ${fmt(p.f(last[0], last[1]), 4)}, |∇f| = ${fmt(Math.hypot(gx, gy), 4)}`;
+  }
+  let rows = "<tr><th>k</th><th>x</th><th>y</th><th>f</th></tr>";
+  pts.forEach((q, k) => { rows += `<tr><td>${k}</td><td>${fmt(q[0], 4)}</td><td>${fmt(q[1], 4)}</td><td>${fmt(p.f(q[0], q[1]), 4)}</td></tr>`; });
+  $("tbl").innerHTML = rows;
+}
+
+presetSel.addEventListener("change", () => { start = null; render(); });
+for (const id of ["eta", "n", "a", "b", "c"]) $(id).addEventListener("input", render);
+$("step").addEventListener("click", () => { $("n").value = Math.min(80, +$("n").value + 1); render(); });
+$("back").addEventListener("click", () => { $("n").value = Math.max(0, +$("n").value - 1); render(); });
+$("reset").addEventListener("click", () => { $("n").value = 0; render(); });
+$("cv").addEventListener("click", (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * 2 * R - R, y = R - ((e.clientY - r.top) / r.height) * 2 * R;
+  // snap near the axes so that a start exactly on an axis is reachable with a finger
+  const snap = (v) => (Math.abs(v) < 0.06 ? 0 : Math.round(v * 100) / 100);
+  start = [snap(x), snap(y)];
+  render();
+});
+window.addEventListener("resize", render);
+render();
+</script>
+</body>
+</html>
