@@ -7,6 +7,7 @@
 <style>
   :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --graph:#16a34a; --diag:#9ca3af; --fix:#dc2626; --bg:#ffffff; --panel:#f5f7fb; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
   .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
   h1 { font-size: 18px; margin: 0 0 8px; }
@@ -36,8 +37,10 @@
   <h1 id="title">Лестница итераций x<sub>n+1</sub> = f(x<sub>n</sub>)</h1>
   <div class="controls">
     <label>Функция <select id="fsel"></select></label>
-    <label>Начальная точка x<sub>1</sub>: <b id="x0v"></b><input id="x0" type="range"></label>
+    <label>Начальная точка <span id="x0name">x<sub>1</sub></span>: <b id="x0v"></b><input id="x0" type="range"></label>
     <label>Число шагов: <b id="nv"></b><input id="n" type="range" min="0" max="60" step="1" value="6"></label>
+    <label id="etaBox" hidden>Шаг η: <b id="etav"></b><input id="eta" type="range"></label>
+    <label id="viewBox" hidden>Вид <select id="view"><option value="graph">точки на графике f</option><option value="ladder">лестница для g(x) = x − η·f′(x)</option></select></label>
   </div>
   <div class="buttons">
     <button id="step" class="primary">Ещё шаг</button>
@@ -47,9 +50,9 @@
   <div class="main">
     <div>
       <div class="canvas-box"><canvas id="cv"></canvas></div>
-      <div class="legend"><span><i class="sw" style="background:var(--graph)"></i>y = f(x)</span><span><i class="sw" style="background:var(--diag)"></i>y = x</span><span><i class="sw" style="background:var(--accent)"></i>лестница</span><span><i class="dot" style="background:var(--fix)"></i>неподвижные точки</span></div>
+      <div class="legend" id="legend"></div>
     </div>
-    <div class="tbl"><table id="tbl"><tr><th>n</th><th>x<sub>n</sub></th></tr></table></div>
+    <div class="tbl"><table id="tbl"></table></div>
   </div>
   <div class="caption" id="cap"></div>
 </div>
@@ -72,8 +75,10 @@ const PRESETS = [
   { id: "cos", name: "cos x", f: (x) => Math.cos(x), lo: 0, hi: 1.6, x0: [0, 1.57, 0.01, 1], note: "Неподвижная точка ≈ 0,739 — корень уравнения cos x = x. Лестница закручивается спиралью." },
 ];
 
-// Modes: «cobweb» is the iteration ladder. Other modes (e.g. gradient descent for lesson 9.6)
-// register here with the same interface: setup(preset), sequence(preset, x0, n), draw(view, seq).
+// Modes, chosen by ?mode=<name>. Each mode has its own presets, title, legend and table header,
+// and the same interface: sequence(preset, x0, n, opts) -> [x1, x2, ...], draw(view, preset, xs, opts),
+// value(preset, x) for the extra table column (or null). opts carries the step η and the view of
+// modes that use them (uses: ["eta", "view"]). Lessons: «cobweb» — 8.2, «gd» — 9.6.
 const MODES = {};
 const params = new URLSearchParams(location.search);
 const modeName = params.get("mode") || "cobweb";
@@ -110,6 +115,12 @@ function fixedPoints(p) {
 }
 
 MODES.cobweb = {
+  presets: PRESETS,
+  uses: [],
+  title: "Лестница итераций x<sub>n+1</sub> = f(x<sub>n</sub>)",
+  legend: '<span><i class="sw" style="background:var(--graph)"></i>y = f(x)</span><span><i class="sw" style="background:var(--diag)"></i>y = x</span><span><i class="sw" style="background:var(--accent)"></i>лестница</span><span><i class="dot" style="background:var(--fix)"></i>неподвижные точки</span>',
+  index: "n", first: 1,
+  value: () => null,
   sequence(p, x0, n) {
     const xs = [x0];
     for (let i = 0; i < n; i++) {
@@ -170,6 +181,93 @@ MODES.cobweb = {
   },
 };
 
+// Gradient descent x_{k+1} = x_k − η f′(x_k). Presets carry f, f′, the x-window [lo, hi], the
+// y-window [ylo, yhi] of the graph view, the range of x0 and of η with defaults. Notes stay neutral:
+// lesson 9.6 asks for thresholds of η, so no note states one.
+const GD_PRESETS = [
+  { id: "par2", name: "2x²", f: (x) => 2 * x * x, df: (x) => 4 * x, lo: -1.5, hi: 1.5, ylo: -0.3, yhi: 4.6,
+    x0: [-1.4, 1.4, 0.05, 1], eta: [0.01, 0.6, 0.01, 0.1],
+    note: "Минимум в нуле. Двигайте η: при одних шагах точки сползают к минимуму с одной стороны, при других перескакивают его, а при третьих улетают." },
+  { id: "quartic", name: "x⁴", f: (x) => x ** 4, df: (x) => 4 * x ** 3, lo: -1.5, hi: 1.5, ylo: -0.3, yhi: 4,
+    x0: [-1.4, 1.4, 0.05, 1], eta: [0.01, 0.4, 0.01, 0.1],
+    note: "Минимум в нуле, но дно очень плоское: f′ около нуля крошечная. Посмотрите, как быстро убывают шаги по сравнению с параболой." },
+  { id: "wells", name: "x⁴ − 2x² — две ямы", f: (x) => x ** 4 - 2 * x * x, df: (x) => 4 * x ** 3 - 4 * x, lo: -1.8, hi: 1.8, ylo: -1.4, yhi: 3,
+    x0: [-1.75, 1.75, 0.05, 0.3], eta: [0.005, 0.4, 0.005, 0.05],
+    note: "Два минимума и максимум между ними. В какой минимум придёт спуск, зависит от старта: производная видит только склон под ногами." },
+  { id: "tilted", name: "x⁴ − 3x² + x — ямы разной глубины", f: (x) => x ** 4 - 3 * x * x + x, df: (x) => 4 * x ** 3 - 6 * x + 1, lo: -2, hi: 2, ylo: -3.8, yhi: 3,
+    x0: [-1.95, 1.95, 0.05, 1.5], eta: [0.005, 0.3, 0.005, 0.05],
+    note: "Одна яма глубже другой. Спуск из правой половины застревает в мелкой яме: градиентный спуск находит локальный минимум, а не обязательно наименьшее значение." },
+];
+
+MODES.gd = {
+  presets: GD_PRESETS,
+  uses: ["eta", "view"],
+  title: "Градиентный спуск x<sub>k+1</sub> = x<sub>k</sub> − η·f′(x<sub>k</sub>)",
+  legend: '<span><i class="sw" style="background:var(--graph)"></i>y = f(x)</span><span><i class="sw" style="background:var(--accent)"></i>шаги спуска</span><span><i class="dot" style="background:var(--fix)"></i>минимумы</span>',
+  ladderLegend: '<span><i class="sw" style="background:var(--graph)"></i>y = g(x)</span><span><i class="sw" style="background:var(--diag)"></i>y = x</span><span><i class="sw" style="background:var(--accent)"></i>лестница</span><span><i class="dot" style="background:var(--fix)"></i>неподвижные точки g</span>',
+  index: "k", first: 0,
+  value: (p, x) => p.f(x),
+  sequence(p, x0, n, o) {
+    const xs = [x0];
+    for (let i = 0; i < n; i++) {
+      const x = xs[xs.length - 1], y = x - o.eta * p.df(x);
+      xs.push(y);
+      if (!Number.isFinite(y) || Math.abs(y) > 1e9) break;
+    }
+    return xs;
+  },
+  draw(v, p, xs, o) {
+    if (o.view === "ladder") {
+      // The same iteration seen as x_{k+1} = g(x_k): reuse the cobweb picture for g.
+      const g = { f: (x) => x - o.eta * p.df(x), lo: p.lo, hi: p.hi };
+      return MODES.cobweb.draw(v, g, xs);
+    }
+    const { g, w, h } = v, pad = 28;
+    const X = (x) => pad + (x - p.lo) / (p.hi - p.lo) * (w - 2 * pad);
+    const Y = (y) => h - pad - (y - p.ylo) / (p.yhi - p.ylo) * (h - 2 * pad);
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = "#e5e7eb"; g.lineWidth = 1; g.fillStyle = "#6b7280"; g.font = "12px system-ui, sans-serif";
+    const sx = niceStep(p.hi - p.lo), sy = niceStep(p.yhi - p.ylo);
+    for (let t = Math.ceil(p.lo / sx) * sx; t <= p.hi + 1e-9; t += sx) {
+      g.beginPath(); g.moveTo(X(t), pad); g.lineTo(X(t), h - pad); g.stroke();
+      g.fillText((Math.round(t * 100) / 100).toString().replace(".", ","), X(t) - 6, h - pad + 16);
+    }
+    for (let t = Math.ceil(p.ylo / sy) * sy; t <= p.yhi + 1e-9; t += sy) {
+      g.beginPath(); g.moveTo(pad, Y(t)); g.lineTo(w - pad, Y(t)); g.stroke();
+      g.fillText((Math.round(t * 100) / 100).toString().replace(".", ","), 2, Y(t) + 4);
+    }
+    g.strokeStyle = "#374151"; g.lineWidth = 1.2;
+    if (p.lo <= 0 && p.hi >= 0) { g.beginPath(); g.moveTo(X(0), pad); g.lineTo(X(0), h - pad); g.stroke(); }
+    if (p.ylo <= 0 && p.yhi >= 0) { g.beginPath(); g.moveTo(pad, Y(0)); g.lineTo(w - pad, Y(0)); g.stroke(); }
+    g.save(); g.beginPath(); g.rect(pad, pad, w - 2 * pad, h - 2 * pad); g.clip();
+    g.strokeStyle = "#16a34a"; g.lineWidth = 2.2; g.beginPath();
+    for (let i = 0; i <= 600; i++) {
+      const x = p.lo + (p.hi - p.lo) * i / 600;
+      i ? g.lineTo(X(x), Y(p.f(x))) : g.moveTo(X(x), Y(p.f(x)));
+    }
+    g.stroke();
+    // Local minima of f: sign changes of f′ from − to +, refined by bisection.
+    g.fillStyle = "#dc2626";
+    const N = 2000;
+    for (let i = 0; i < N; i++) {
+      let a = p.lo + (p.hi - p.lo) * i / N, b = p.lo + (p.hi - p.lo) * (i + 1) / N;
+      if (p.df(a) < 0 && p.df(b) >= 0) {
+        for (let k = 0; k < 60; k++) { const m = (a + b) / 2; p.df(m) < 0 ? (a = m) : (b = m); }
+        const q = (a + b) / 2;
+        g.beginPath(); g.arc(X(q), Y(p.f(q)), 5, 0, 2 * Math.PI); g.fill();
+      }
+    }
+    // Steps: segments between consecutive points (x_k, f(x_k)) on the graph, a dot at each point.
+    const pts = xs.filter(Number.isFinite);
+    g.strokeStyle = "#2563eb"; g.lineWidth = 1.6; g.beginPath();
+    pts.forEach((x, i) => (i ? g.lineTo(X(x), Y(p.f(x))) : g.moveTo(X(x), Y(p.f(x)))));
+    g.stroke();
+    g.fillStyle = "#2563eb";
+    pts.forEach((x, i) => { g.beginPath(); g.arc(X(x), Y(p.f(x)), i ? 3 : 5, 0, 2 * Math.PI); g.fill(); });
+    g.restore();
+  },
+};
+
 function niceStep(span) {
   const raw = span / 6, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * mag) return m * mag;
@@ -177,40 +275,57 @@ function niceStep(span) {
 }
 
 const mode = MODES[modeName] || MODES.cobweb;
-const fsel = $("fsel"), x0 = $("x0"), n = $("n");
-for (const p of PRESETS) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; fsel.appendChild(o); }
+const presets = mode.presets;
+const fsel = $("fsel"), x0 = $("x0"), n = $("n"), eta = $("eta"), view = $("view");
+for (const p of presets) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; fsel.appendChild(o); }
+$("title").innerHTML = mode.title;
+document.title = $("title").textContent;
+$("etaBox").hidden = !mode.uses.includes("eta");
+$("viewBox").hidden = !mode.uses.includes("view");
+$("x0name").innerHTML = `x<sub>${mode.first}</sub>`;
 
-function preset() { return PRESETS.find((p) => p.id === fsel.value) || PRESETS[0]; }
+function preset() { return presets.find((p) => p.id === fsel.value) || presets[0]; }
 
 function applyPreset(keepX0) {
   const p = preset(), [a, b, s, d] = p.x0;
   x0.min = a; x0.max = b; x0.step = s;
   if (!keepX0) x0.value = d;
+  if (p.eta) { const [ea, eb, es, ed] = p.eta; eta.min = ea; eta.max = eb; eta.step = es; eta.value = ed; }
 }
+
+function short(x) { return fmt(x).replace(/0+$/, "").replace(/,$/, ""); }
 
 function render() {
   const p = preset(), xv = parseFloat(x0.value), steps = parseInt(n.value, 10);
-  $("x0v").textContent = fmt(xv).replace(/0+$/, "").replace(/,$/, "");
+  const opts = { eta: parseFloat(eta.value), view: view.value };
+  $("x0v").textContent = short(xv);
   $("nv").textContent = steps;
-  const xs = mode.sequence(p, xv, steps);
-  mode.draw(setupCanvas($("cv")), p, xs);
-  const rows = ['<tr><th>n</th><th>x<sub>n</sub></th></tr>'];
-  xs.forEach((x, i) => rows.push(`<tr><td>${i + 1}</td><td>${fmt(x)}</td></tr>`));
+  $("etav").textContent = short(opts.eta);
+  const xs = mode.sequence(p, xv, steps, opts);
+  mode.draw(setupCanvas($("cv")), p, xs, opts);
+  $("legend").innerHTML = opts.view === "ladder" && mode.ladderLegend ? mode.ladderLegend : mode.legend;
+  const extra = xs.length && mode.value(p, xs[0]) !== null;
+  const rows = [`<tr><th>${mode.index}</th><th>x<sub>${mode.index}</sub></th>${extra ? `<th>f(x<sub>${mode.index}</sub>)</th>` : ""}</tr>`];
+  xs.forEach((x, i) => rows.push(`<tr><td>${i + mode.first}</td><td>${fmt(x)}</td>${extra ? `<td>${fmt(mode.value(p, x))}</td>` : ""}</tr>`));
   $("tbl").innerHTML = rows.join("");
   const last = xs[xs.length - 1];
   const out = !Number.isFinite(last) || last < p.lo || last > p.hi;
   $("cap").textContent = p.note + (out ? " Сейчас последний член вышел за пределы окна." : "");
 }
 
-const init = PRESETS.find((p) => p.id === params.get("f"));
+const init = presets.find((p) => p.id === params.get("f"));
 if (init) fsel.value = init.id;
 applyPreset(false);
 if (params.has("x0")) x0.value = params.get("x0");
 if (params.has("n")) n.value = params.get("n");
+if (params.has("eta")) eta.value = params.get("eta");
+if (params.get("view") === "ladder") view.value = "ladder";
 
 fsel.addEventListener("change", () => { applyPreset(false); render(); });
 x0.addEventListener("input", render);
 n.addEventListener("input", render);
+eta.addEventListener("input", render);
+view.addEventListener("change", render);
 $("step").addEventListener("click", () => { n.value = Math.min(+n.max, +n.value + 1); render(); });
 $("back").addEventListener("click", () => { n.value = Math.max(0, +n.value - 1); render(); });
 $("reset").addEventListener("click", () => { n.value = 0; render(); });
