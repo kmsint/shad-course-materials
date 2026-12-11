@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 324" width="750" height="324" font-family="system-ui, sans-serif">
+<rect width="750" height="324" fill="#ffffff"/>
+<line x1="392.2" y1="14" x2="392.2" y2="290" stroke="#e5e7eb"/>
+<text x="392.2" y="308" text-anchor="middle" font-size="12" fill="#6b7280">10%</text>
+<line x1="514.4" y1="14" x2="514.4" y2="290" stroke="#e5e7eb"/>
+<text x="514.4" y="308" text-anchor="middle" font-size="12" fill="#6b7280">20%</text>
+<text x="258" y="36.0" text-anchor="end" font-size="15" fill="#111827">Линейная алгебра</text>
+<path d="M270,20 H596.0 Q600.0,20 600.0,24 V38 Q600.0,42 596.0,42 H270 Z" fill="#2563eb"/>
+<text x="608.0" y="36.0" font-size="14" font-weight="600" fill="#111827">27%</text>
+<text x="258" y="76.0" text-anchor="end" font-size="15" fill="#111827">Теория вероятностей</text>
+<path d="M270,60 H559.3333333333333 Q563.3333333333333,60 563.3333333333333,64 V78 Q563.3333333333333,82 559.3333333333333,82 H270 Z" fill="#2563eb"/>
+<text x="571.3" y="76.0" font-size="14" font-weight="600" fill="#111827">24%</text>
+<text x="258" y="116.0" text-anchor="end" font-size="15" fill="#111827">Алгоритмы</text>
+<path d="M270,100 H473.77777777777777 Q477.77777777777777,100 477.77777777777777,104 V118 Q477.77777777777777,122 473.77777777777777,122 H270 Z" fill="#9ca3af"/>
+<text x="485.8" y="116.0" font-size="14" font-weight="400" fill="#6b7280">17% · в отдельном курсе</text>
+<text x="258" y="156.0" text-anchor="end" font-size="15" fill="#111827">Комбинаторика</text>
+<path d="M270,140 H437.1111111111111 Q441.1111111111111,140 441.1111111111111,144 V158 Q441.1111111111111,162 437.1111111111111,162 H270 Z" fill="#2563eb"/>
+<text x="449.1" y="156.0" font-size="14" font-weight="600" fill="#111827">14%</text>
+<text x="258" y="196.0" text-anchor="end" font-size="15" fill="#111827">Интегралы</text>
+<path d="M270,180 H376.0 Q380.0,180 380.0,184 V198 Q380.0,202 376.0,202 H270 Z" fill="#2563eb"/>
+<text x="388.0" y="196.0" font-size="14" font-weight="600" fill="#111827">9%</text>
+<text x="258" y="236.0" text-anchor="end" font-size="15" fill="#111827">Пределы и последовательности</text>
+<path d="M270,220 H363.77777777777777 Q367.77777777777777,220 367.77777777777777,224 V238 Q367.77777777777777,242 363.77777777777777,242 H270 Z" fill="#2563eb"/>
+<text x="375.8" y="236.0" font-size="14" font-weight="600" fill="#111827">8%</text>
+<text x="258" y="276.0" text-anchor="end" font-size="15" fill="#111827">Ряды</text>
+<path d="M270,260 H351.55555555555554 Q355.55555555555554,260 355.55555555555554,264 V278 Q355.55555555555554,282 351.55555555555554,282 H270 Z" fill="#2563eb"/>
+<text x="363.6" y="276.0" font-size="14" font-weight="600" fill="#111827">7%</text>
+<line x1="270" y1="14" x2="270" y2="290" stroke="#6b7280"/>
+</svg>
