@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Переставьте ряд: теорема Римана руками</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --pos:#16a34a; --neg:#dc2626; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  select, input[type=range], input[type=text] { width: 100%; font: inherit; }
+  input[type=text] { padding: 3px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-variant-numeric: tabular-nums; }
+  .trow { display:grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 10px; align-items: center; }
+  .desc { color: var(--muted); font-size: 14px; margin: 6px 0 0; min-height: 3em; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+  button { font: inherit; padding: 8px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer;
+           touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.pos { border-color: var(--pos); color: var(--pos); }
+  button.neg { border-color: var(--neg); color: var(--neg); }
+  .pools { display:grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+  .pool { border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 10px; font-size: 14px; min-width: 0; }
+  .pool h2 { font-size: 14px; margin: 0 0 4px; }
+  .pool.p h2 { color: var(--pos); } .pool.m h2 { color: var(--neg); }
+  .pool div { display:flex; justify-content: space-between; gap: 6px; }
+  .pool span:last-child { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .pool .nx { flex-direction: column; gap: 0; }
+  .pool .nx span:last-child { text-align: left; }
+  .canvas-box { position: relative; width: 100%; height: 270px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  canvas { display:block; width: 100%; height: 100%; }
+  .legend span { display:inline-block; margin-right: 14px; font-size: 14px; }
+  .sw { display:inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  .read { display:grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-top: 8px; font-size: 14px; }
+  .read div { display:flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid #e5e7eb; padding: 2px 0; }
+  .read span:last-child { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .read .wide { grid-column: 1 / -1; }
+  .read b { font-weight: 600; }
+  .caption { color: var(--fg); font-size: 14px; margin-top: 8px; min-height: 8.8em; }
+  @media (min-width: 640px) { .caption { min-height: 5.8em; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Переставьте ряд: теорема Римана руками</h1>
+  <div class="controls">
+    <label>Ряд
+      <select id="series">
+        <option value="alt">(−1)ⁿ⁺¹/n — знакочередующийся гармонический</option>
+        <option value="sqrt">(−1)ⁿ⁺¹/√n</option>
+        <option value="sq">(−1)ⁿ⁺¹/n² — сходится абсолютно</option>
+      </select>
+    </label>
+    <label>Цель T для автопилота
+      <div class="trow"><input id="Trange" type="range" min="-4" max="4" step="0.01" value="1.5"><input id="Ttext" type="text" inputmode="decimal" value="1,5" aria-label="цель T"></div>
+    </label>
+    <label>Автопилот делает шагов
+      <select id="K"><option value="100">100</option><option value="1000" selected>1 000</option><option value="10000">10 000</option><option value="100000">100 000</option></select>
+    </label>
+    <label>Кнопки «взять» делают шагов
+      <select id="size"><option value="1" selected>1</option><option value="10">10</option><option value="100">100</option></select>
+    </label>
+  </div>
+  <p class="desc" id="desc"></p>
+
+  <div class="pools">
+    <div class="pool p"><h2>положительные члены</h2>
+      <div><span>взято</span><span id="pi">0</span></div>
+      <div><span>сумма</span><span id="pP">0</span></div>
+      <div class="nx"><span>следующий</span><span id="pNext"></span></div>
+    </div>
+    <div class="pool m"><h2>отрицательные члены</h2>
+      <div><span>взято</span><span id="mj">0</span></div>
+      <div><span>сумма</span><span id="mN">0</span></div>
+      <div class="nx"><span>следующий</span><span id="mNext"></span></div>
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button id="takeP" class="pos">взять +</button>
+    <button id="takeN" class="neg">взять −</button>
+    <button id="inf">к +∞</button>
+    <button id="auto" class="primary">автопилот</button>
+    <button id="reset">сбросить</button>
+  </div>
+
+  <div class="canvas-box" style="margin-top:10px"><canvas id="cv"></canvas></div>
+  <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>частичные суммы</span><span><i class="sw" style="background:var(--neg)"></i>цель T</span><span id="bandLeg" hidden><i class="sw" style="background:#86efac"></i>допустимая полоса</span></div>
+
+  <div class="read">
+    <div><span>Шагов n</span><b id="rn">0</b></div>
+    <div><span>Сумма S</span><b id="rS">0</b></div>
+    <div class="wide"><span>Расстояние до цели |S − T| и гарантия</span><span id="rErr">—</span></div>
+  </div>
+  <div class="caption" id="cap"></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const MAX = 300000;             // history buffer: one double per step, 2.4 MB
+const PI2 = Math.PI * Math.PI;
+const SERIES = {
+  alt:  { f: (n) => 1 / n,          label: (n) => `1/${n}`,  info: "Исходный порядок даёт ln 2 ≈ 0,6931. Ряд из модулей — гармонический, он расходится: сходимость условная." },
+  sqrt: { f: (n) => 1 / Math.sqrt(n), label: (n) => `1/√${n}`, info: "Исходный порядок даёт ≈ 0,6049. Ряд из модулей Σ 1/√n расходится: сходимость условная." },
+  sq:   { f: (n) => 1 / (n * n),    label: (n) => `1/${n}²`, info: "Исходный порядок даёт π²/12 ≈ 0,8225. Ряд из модулей сходится: сходимость абсолютная." },
+};
+// Cap on S+ = Σ1/(2k-1)² = π²/8 and S- = Σ1/(2k)² = π²/24, used by the absolute case only.
+const SPLUS = PI2 / 8, SMINUS = PI2 / 24, SQSUM = PI2 / 12;
+
+const params = new URLSearchParams(location.search);
+let key = SERIES[params.get("s")] ? params.get("s") : "alt";
+let T = 1.5;
+let st;            // run state, see reset()
+let anim = null;   // requestAnimationFrame id while the autopilot runs
+let last = "none"; // what the student did last: drives the caption
+
+const fmt = (x, k = 4) => Number.isFinite(x) ? x.toFixed(k).replace(".", ",").replace("-", "−") : "—";
+// Terms shrink to 1e-5 and below: fixed 4 decimals would print 0,0000.
+const fmtTerm = (x) => x >= 1e-3 ? fmt(x) : x.toExponential(1).replace(".", ",").replace(/e-(\d+)/, (_, d) => "·10" + [...d].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).join("")).replace("·10", "·10⁻");
+const grp = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+const f = () => SERIES[key].f;
+const termP = (k) => f()(2 * k - 1);   // k-th positive term, k = 1, 2, ...
+const termN = (k) => f()(2 * k);       // k-th negative term, as a magnitude
+
+function reset() {
+  stopAnim();
+  st = { i: 0, j: 0, P: 0, N: 0, n: 0, hist: new Float64Array(MAX + 1), lo: 0, hi: 0, bound: null };
+  last = "none";
+}
+function take(sign, auto) {
+  if (st.n >= MAX) return false;
+  const before = st.P - st.N;
+  let term;
+  if (sign > 0) { term = termP(st.i + 1); st.P += term; st.i++; }
+  else { term = termN(st.j + 1); st.N += term; st.j++; }
+  st.n++;
+  const S = st.P - st.N;
+  st.hist[st.n] = S;
+  if (S < st.lo) st.lo = S;
+  if (S > st.hi) st.hi = S;
+  // |S - T| <= the term that last carried S across T, provided every step since was a greedy one:
+  // the greedy rule only moves S toward T until the next crossing.
+  if (!auto) st.bound = null;
+  else if ((before <= T) !== (S <= T)) st.bound = term;
+  return true;
+}
+function autoStep() { return take(st.P - st.N <= T ? 1 : -1, true); }
+
+/* ---------- animation of the autopilot ---------- */
+function stopAnim() { if (anim !== null) { cancelAnimationFrame(anim); anim = null; $("auto").textContent = "автопилот"; } }
+function runAuto() {
+  if (anim !== null) { stopAnim(); render(); return; }
+  let left = +$("K").value;
+  const chunk = Math.max(1, Math.ceil(left / 90));   // about 1.5 s whatever K is
+  last = "auto";
+  $("auto").textContent = "стоп";
+  const tick = () => {
+    for (let c = 0; c < chunk && left > 0; c++, left--) if (!autoStep()) { left = 0; break; }
+    if (left > 0) anim = requestAnimationFrame(tick); else stopAnim();
+    render();
+  };
+  anim = requestAnimationFrame(tick);
+}
+
+/* ---------- hold-to-repeat buttons ---------- */
+function hold(el, action) {
+  let t1 = null, t2 = null;
+  const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; };
+  el.addEventListener("pointerdown", (e) => { e.preventDefault(); stop(); action(); t1 = setTimeout(() => { t2 = setInterval(action, 70); }, 350); });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(ev, stop);
+  el.addEventListener("click", (e) => { if (e.detail === 0) action(); });   // keyboard activation
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+const manual = (sign) => () => { stopAnim(); const m = +$("size").value; for (let c = 0; c < m; c++) take(sign, false); last = "take"; render(); };
+hold($("takeP"), manual(1));
+hold($("takeN"), manual(-1));
+hold($("inf"), () => { stopAnim(); for (let c = 0; c < 2000; c++) take(1, false); last = "inf"; render(); });
+$("auto").onclick = runAuto;
+$("reset").onclick = () => { reset(); render(); };
+
+/* ---------- controls ---------- */
+function setT(v, from) {
+  if (!Number.isFinite(v)) return;
+  T = Math.max(-50, Math.min(50, v));
+  if (from !== "range") $("Trange").value = T;
+  if (from !== "text") $("Ttext").value = String(Math.round(T * 1e6) / 1e6).replace(".", ",");
+  if (st) st.bound = null;
+  render();
+}
+$("Trange").oninput = () => setT(+$("Trange").value, "range");
+$("Ttext").onchange = () => {
+  const s = $("Ttext").value.trim().toLowerCase().replace(",", ".");
+  const v = (s === "π" || s === "pi") ? Math.PI : (s === "-π" || s === "−π" || s === "-pi") ? -Math.PI : parseFloat(s.replace("−", "-"));
+  if (Number.isFinite(v)) setT(v, "text"); else setT(T);
+};
+$("series").onchange = () => { key = $("series").value; reset(); render(); };
+
+/* ---------- drawing ---------- */
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+function niceMax(n) {   // 1-2-5 steps so the x axis does not jump on every click
+  for (let p = 10; ; p *= 10) for (const m of [1, 2, 5]) if (m * p >= n && m * p >= 20) return m * p;
+}
+function niceTicks(lo, hi, count) {
+  const raw = (hi - lo) / count, pw = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map((m) => m * pw).find((s) => s >= raw);
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) out.push(Math.abs(v) < 1e-12 ? 0 : v);
+  return out;
+}
+function draw() {
+  const { g, w, h } = setupCanvas($("cv"));
+  const pad = { l: 40, r: 10, t: 10, b: 22 };
+  const W = w - pad.l - pad.r, H = h - pad.t - pad.b;
+  const n = st.n, xMax = niceMax(n);
+  let lo = Math.min(st.lo, 0, T), hi = Math.max(st.hi, 0, T);
+  if (key === "sq") { lo = Math.min(lo, -SMINUS); hi = Math.max(hi, SPLUS); }
+  const span = Math.max(hi - lo, 1), padY = span * 0.08;
+  lo -= padY; hi += padY;
+  const X = (t) => pad.l + W * t / xMax, Y = (v) => pad.t + H * (hi - v) / (hi - lo);
+  g.clearRect(0, 0, w, h);
+  g.font = "12px system-ui"; g.lineWidth = 1;
+  if (key === "sq") {
+    g.fillStyle = "#dcfce7"; g.fillRect(pad.l, Y(SPLUS), W, Y(-SMINUS) - Y(SPLUS));
+    g.setLineDash([4, 3]); g.strokeStyle = "#16a34a"; g.fillStyle = "#15803d";
+    for (const [v, lab] of [[SPLUS, "S⁺ = π²/8"], [-SMINUS, "−S⁻ = −π²/24"]]) {
+      g.beginPath(); g.moveTo(pad.l, Y(v)); g.lineTo(w - pad.r, Y(v)); g.stroke();
+      g.textAlign = "right"; g.fillText(lab, w - pad.r - 2, Y(v) + (v > 0 ? 12 : -4));
+    }
+    g.setLineDash([]); g.textAlign = "left";
+  }
+  g.fillStyle = "#6b7280"; g.strokeStyle = "#e5e7eb";
+  for (const v of niceTicks(lo, hi, 5)) {
+    g.beginPath(); g.moveTo(pad.l, Y(v)); g.lineTo(w - pad.r, Y(v)); g.stroke();
+    g.textAlign = "right"; g.fillText(String(Math.round(v * 1e6) / 1e6).replace(".", ",").replace("-", "−"), pad.l - 4, Y(v) + 4);
+  }
+  g.textAlign = "left"; g.fillText("шаг n →", w - 56, h - 6);
+  g.fillText("0", pad.l - 3, h - 6); g.textAlign = "right"; g.fillText(grp(xMax), w - 62, h - 6); g.textAlign = "left";
+  // target
+  g.setLineDash([6, 4]); g.strokeStyle = "#dc2626"; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(pad.l, Y(T)); g.lineTo(w - pad.r, Y(T)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = "#dc2626"; g.fillText("T", pad.l + 3, Y(T) - 4);
+  // partial sums: one pixel column = min..max of its bucket, so 3·10⁵ points stay cheap and honest
+  g.strokeStyle = "#2563eb"; g.lineWidth = 1.6; g.beginPath();
+  if (n <= W) {
+    for (let t = 0; t <= n; t++) (t ? g.lineTo(X(t), Y(st.hist[t])) : g.moveTo(X(t), Y(st.hist[t])));
+  } else {
+    const cols = Math.ceil(X(n) - pad.l);
+    for (let c = 0; c <= cols; c++) {
+      const t0 = Math.floor(c * xMax / W), t1 = Math.min(n, Math.floor((c + 1) * xMax / W));
+      if (t0 > n) break;
+      let mn = Infinity, mx = -Infinity;
+      for (let t = t0; t <= Math.max(t0, t1); t++) { const v = st.hist[t]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      const x = pad.l + c;
+      if (c === 0) g.moveTo(x, Y(st.hist[0])); g.lineTo(x, Y(mn)); g.lineTo(x, Y(mx));
+    }
+  }
+  g.stroke();
+  if (n <= 60) { g.fillStyle = "#2563eb"; for (let t = 0; t <= n; t++) { g.beginPath(); g.arc(X(t), Y(st.hist[t]), 2.5, 0, 7); g.fill(); } }
+}
+
+/* ---------- readouts and caption ---------- */
+function caption(S, err) {
+  const cond = key !== "sq";
+  const lim = `S⁺ = π²/8 ≈ ${fmt(SPLUS)}, S⁻ = π²/24 ≈ ${fmt(SMINUS)}`;
+  if (st.n >= MAX) return `Достигнут предел демо — ${grp(MAX)} шагов. Нажмите «сбросить».`;
+  if (st.n === 0) return cond
+    ? "Ничего не взято. Внутри каждого пула порядок фиксирован: берётся следующий неиспользованный член. Вы выбираете только, из какого пула брать. Отметьте себе вопрос: что будет с суммами взятых положительных и отрицательных членов?"
+    : `Ничего не взято. Здесь ряд из модулей сходится: вся сумма положительных членов равна S⁺ = π²/8 ≈ ${fmt(SPLUS)}, отрицательных — S⁻ = π²/24 ≈ ${fmt(SMINUS)}. Попробуйте загнать сумму как можно выше и как можно ниже.`;
+  if (cond) {
+    if (last === "inf") return `Только положительные: после ${grp(st.i)} членов сумма P = ${fmt(st.P)}. Она растёт без предела, но медленно (для 1/n — как ½·ln k, для 1/√n — как √(2k)). Тот же рост у отрицательных членов, поэтому их разность может остановиться где угодно.`;
+    if (last === "auto") {
+      if (st.bound !== null) return `Автопилот: |S − T| = ${fmt(err, 5)}. Последний раз T пересекли членом ${fmt(st.bound, 5)}, ошибка не больше него. Взято ${grp(st.i)} плюсов (P = ${fmt(st.P)}) и ${grp(st.j)} минусов (N = ${fmt(st.N)}): по отдельности суммы уходят в ∞, их разность S сидит у T.`;
+      return `T = ${fmt(T, 2)} ещё не достигнута: положительные члены собираются медленно (как ½·ln k для 1/n). Увеличьте число шагов автопилота или выберите цель ближе.`;
+    }
+    return `S = P − N = ${fmt(st.P)} − ${fmt(st.N)}. Суммы P и N не ограничены, а значит, вы вольны довести S до любого числа: выбирайте «плюс», пока S ≤ T, иначе «минус». Это и делает автопилот.`;
+  }
+  // absolute convergence
+  if (last === "auto") {
+    const nextPlus = S <= T;
+    if (Math.abs(T - SQSUM) < 0.002) return `T совпадает с π²/12 ≈ ${fmt(SQSUM)} — единственным значением, к которому здесь вообще можно прийти. Больше шагов автопилота — ближе.`;
+    if (T > SPLUS) return `Автопилот застрял: T = ${fmt(T, 2)} выше потолка S⁺ = π²/8 ≈ ${fmt(SPLUS)}. Он берёт только «+» (S ≤ T всегда), а S < P < S⁺. Перейти T нельзя ни при каком порядке.`;
+    if (T < -SMINUS) return `Автопилот застрял: T = ${fmt(T, 2)} ниже пола −S⁻ = −π²/24 ≈ ${fmt(-SMINUS)}. Он берёт только «−», а S > −N > −S⁻. Опуститься до T нельзя ни при каком порядке.`;
+    const limit = nextPlus ? SPLUS - st.N : st.P - SMINUS;
+    const stuck = nextPlus ? limit <= T : limit > T;
+    if (stuck) return `Автопилот застрял: дальше он берёт только «${nextPlus ? "+" : "−"}», а их оставшийся хвост конечен. S не выйдет за ${fmt(limit)} и до T = ${fmt(T, 2)} не дойдёт. У абсолютно сходящегося ряда нет «бесконечного запаса» одного знака.`;
+    return `Автопилот пока не застрял, но если брать каждый член рано или поздно, сумма придёт к π²/12 ≈ ${fmt(SQSUM)}, а не к T = ${fmt(T, 2)}.`;
+  }
+  if (last === "inf") return `Только положительные: P = ${fmt(st.P)} после ${grp(st.i)} членов. Предел — S⁺ = π²/8 ≈ ${fmt(SPLUS)}; выше не поднимется ни при каком числе шагов.`;
+  return `Что бы вы ни делали, ${fmt(-SMINUS)} ≤ S ≤ ${fmt(SPLUS)} (${lim}). Если каждый член рано или поздно взят, S → π²/12 ≈ ${fmt(SQSUM)}: порядок ничего не меняет.`;
+}
+function render() {
+  const S = st.P - st.N, err = Math.abs(S - T);
+  const set = (id, text, v) => { const e = $(id); e.textContent = text; if (v !== undefined) e.dataset.v = String(v); };
+  set("pi", grp(st.i), st.i); set("mj", grp(st.j), st.j);
+  set("pP", (st.P ? "+" : "") + fmt(st.P), st.P); set("mN", (st.N ? "−" : "") + fmt(st.N), st.N);
+  set("pNext", `+${SERIES[key].label(2 * st.i + 1)} = ${fmtTerm(termP(st.i + 1))}`);
+  set("mNext", `−${SERIES[key].label(2 * st.j + 2)} = ${fmtTerm(termN(st.j + 1))}`);
+  set("rn", grp(st.n), st.n); set("rS", fmt(S), S);
+  set("rErr", st.bound !== null ? `${fmt(err, 5)} ≤ ${fmt(st.bound, 5)}` : fmt(err, 5), err);
+  $("rErr").dataset.bound = st.bound === null ? "" : String(st.bound);
+  $("desc").textContent = SERIES[key].info;
+  $("bandLeg").hidden = key !== "sq";
+  $("cap").textContent = caption(S, err);
+  draw();
+}
+window.addEventListener("resize", () => draw());
+
+// Test hook: lets the headless check read the run without parsing rounded text.
+window.__rearrange = { state: () => st, setT, key: () => key };
+
+(() => {
+  const t = params.get("T"), k = params.get("K");
+  $("series").value = key;
+  if (k && ["100", "1000", "10000", "100000"].includes(k)) $("K").value = k;
+  reset();
+  if (t !== null && Number.isFinite(parseFloat(t))) setT(parseFloat(t)); else setT(1.5);
+})();
+</script>
+</body>
+</html>
