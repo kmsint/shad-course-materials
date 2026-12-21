@@ -36,23 +36,53 @@
   .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 3em; }
   .legend span { display:inline-block; margin-right: 14px; font-size: 14px; }
   .sw { display:inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  /* Modes «det» and «circle»: more controls, so sliders sit two per row. The old modes never get these classes. */
+  .grp { display: contents; }
+  .controls.compact { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .controls.compact .grp { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px 16px; }
+  .controls.compact label b { min-width: 2.6em; }
+  .compact-det .caption, .compact-circle .caption { min-height: 4.6em; }
+  .compact-det .info { min-height: 15em; }
+  .compact-cmp .info { min-height: 22em; }
+  .compact-circle .info { min-height: 13em; }
+  .info .mats { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .info .mats > div { white-space: nowrap; }
+  .info .matrix { margin: 2px 0 4px; }
+  .info .matrix span { min-width: 2.2em; }
+  #plots canvas { display: block; width: 100%; height: 130px; margin-top: 8px; border: 1px solid #e5e7eb; border-radius: 6px; }
+  #cv.drag { touch-action: none; cursor: grab; }
+  .warn { color: #b45309; font-weight: 600; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1 id="title">Линейное отображение плоскости x ↦ Ax</h1>
   <div class="controls">
-    <label>Режим <select id="mode"><option value="map">образ сетки и окружности</option><option value="iter">итерации x, Ax, A²x, …</option></select></label>
+    <label>Режим <select id="mode"><option value="map">образ сетки и окружности</option><option value="iter">итерации x, Ax, A²x, …</option><option value="det">определитель и композиция</option><option value="circle">точка на единичной окружности</option></select></label>
     <label>Пример <select id="preset"></select></label>
-    <label>a = <b id="av"></b><input id="a" type="range" min="-3" max="3" step="0.1"></label>
-    <label>b = <b id="bv"></b><input id="b" type="range" min="-3" max="3" step="0.1"></label>
-    <label>c = <b id="cv_"></b><input id="c" type="range" min="-3" max="3" step="0.1"></label>
-    <label>d = <b id="dv"></b><input id="d" type="range" min="-3" max="3" step="0.1"></label>
-    <label>Направление вектора x: <b id="tv"></b><input id="t" type="range" min="0" max="180" step="1" value="30"></label>
+    <label id="viewBox" hidden>Что показать <select id="view"><option value="single">одно отображение A</option><option value="compose">два отображения: AB и BA</option></select></label>
+    <label id="orderBox" hidden>Порядок <select id="order"><option value="AB">сначала B, потом A (матрица AB)</option><option value="BA">сначала A, потом B (матрица BA)</option></select></label>
+    <div class="grp">
+    <label class="s">a = <b id="av"></b><input id="a" type="range" min="-3" max="3" step="0.1"></label>
+    <label class="s">b = <b id="bv"></b><input id="b" type="range" min="-3" max="3" step="0.1"></label>
+    <label class="s">c = <b id="cv_"></b><input id="c" type="range" min="-3" max="3" step="0.1"></label>
+    <label class="s">d = <b id="dv"></b><input id="d" type="range" min="-3" max="3" step="0.1"></label>
+    </div>
+    <div class="grp" id="bGrp" hidden>
+    <label class="s">p = <b id="pv"></b><input id="ba" type="range" min="-3" max="3" step="0.1"></label>
+    <label class="s">q = <b id="qv"></b><input id="bb" type="range" min="-3" max="3" step="0.1"></label>
+    <label class="s">r = <b id="rv"></b><input id="bc" type="range" min="-3" max="3" step="0.1"></label>
+    <label class="s">s = <b id="sv_"></b><input id="bd" type="range" min="-3" max="3" step="0.1"></label>
+    </div>
+    <label id="thBox" hidden>Угол θ: <b id="thv"></b><input id="th" type="range" min="0" max="360" step="1" value="30"></label>
+    <label class="check" id="svBox" hidden><input id="sv" type="checkbox"> показать сингулярные направления v₁, v₂ и их образы</label>
+    <label class="check" id="eigCBox" hidden><input id="eigC" type="checkbox"> показать собственные направления (красные)</label>
+    <label id="tBox">Направление вектора x: <b id="tv"></b><input id="t" type="range" min="0" max="180" step="1" value="30"></label>
     <label id="nBox">Число шагов: <b id="nv"></b><input id="n" type="range" min="0" max="20" step="1" value="0"></label>
     <label class="check" id="normBox"><input id="norm" type="checkbox"> показывать направления (каждый Aᵏx — единичной длины)</label>
     <label class="check" id="eigBox"><input id="eig" type="checkbox" checked> подсвечивать собственные направления</label>
   </div>
+  <div class="buttons" id="circButtons" hidden><button id="play" class="primary">▶ Запустить</button></div>
   <div class="buttons" id="iterButtons">
     <button id="step" class="primary">Ещё шаг</button>
     <button id="back">Шаг назад</button>
@@ -64,10 +94,11 @@
       <div class="legend" id="legend"></div>
     </div>
     <div class="side">
-      <div>A =</div>
+      <div id="matHead">A =</div>
       <div class="matrix" id="mat"></div>
       <div class="info" id="info"></div>
       <div class="tbl"><table id="tbl"></table></div>
+      <div id="plots" hidden><canvas id="pl1"></canvas><canvas id="pl2"></canvas></div>
     </div>
   </div>
   <div class="caption" id="cap"></div>
@@ -76,10 +107,16 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 
-// Presets are neutral descriptions of the matrix; notes never state eigenvalues, because
-// lessons 10.2 and 10.3 ask for them. Lessons link to a preset by ?p=<id>, or set the matrix
+// Presets are neutral descriptions of the matrix; notes never state eigenvalues or singular
+// values, because lessons 11.2, 11.3 and 15.6 ask for them (and 8.x / 15.x tasks for determinants
+// and products). Lessons link to a preset by ?p=<id>, or set the matrix
 // directly by ?a=&b=&c=&d= (entries in [-3, 3]); ?mode=iter opens the iterations mode,
 // ?t=<degrees> sets the direction of x, ?n=<steps>, ?norm=1 shows directions only.
+// ?mode=det opens «определитель и композиция» (?view=single|compose, ?order=AB|BA, ?B=p,q,r,s,
+// ?bx=&by= position of the blob); ?mode=circle opens «точка на единичной окружности»
+// (?th=<degrees>, ?sv=1 singular directions, ?eig=1 eigen-lines). In these two modes ?p= picks
+// from their own preset lists (DET_PRESETS, CIRCLE_PRESETS), none of which equals a matrix
+// from a course task.
 const PRESETS = [
   { id: "free", name: "свободно (двигайте ползунки)", m: [1, 0.5, 0.3, 1.5], note: "Синяя окружность и сетка — до отображения, зелёные — после. Столбцы матрицы — это образы базисных векторов e₁ и e₂." },
   { id: "stretch", name: "растяжения вдоль осей", m: [2, 0, 0, 0.5], note: "Диагональная матрица: каждая ось переходит в себя. Поверните вектор x и найдите положения, где x и Ax лежат на одной прямой." },
@@ -169,8 +206,8 @@ function arrow(f, v, color, width, label) {
   if (label) { g.font = "13px system-ui, sans-serif"; g.fillText(label, x + 5 * Math.cos(ang) + 3, y + 5 * Math.sin(ang) - 3); }
 }
 
-function eigenLines(f, e) {
-  if (!$("eig").checked || e.kind === "none" || e.kind === "all") return;
+function eigenLines(f, e, on = $("eig").checked) {
+  if (!on || e.kind === "none" || e.kind === "all") return;
   const { g, X, Y, R } = f;
   g.strokeStyle = "rgba(220, 38, 38, 0.75)"; g.lineWidth = 2; g.setLineDash([8, 5]);
   for (const { v } of e.list) {
@@ -257,6 +294,7 @@ for (const p of PRESETS) { const o = document.createElement("option"); o.value =
 function setMatrix(m) { sliders.forEach((s, i) => { s.value = m[i]; }); }
 
 function render() {
+  if (renderNew()) return;
   const m = matrix(), e = eigen(m), iter = modeSel.value === "iter";
   ["a", "b", "c", "d"].forEach((k, i) => { $(k === "c" ? "cv_" : k + "v").textContent = num(m[i], 1); });
   $("tv").textContent = `${$("t").value}°`;
@@ -288,6 +326,383 @@ function render() {
   $("cap").textContent = iter ? ITER_NOTE : note;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Modes «det» and «circle». They share the sliders a, b, c, d (matrix A = [[a, b], [c, d]]); «det»
+// adds a second matrix B = [[p, q], [r, s]] (sliders ba, bb, bc, bd). Slider values are the only
+// state of the matrices, so dragging on the canvas rounds to the slider grid (0.1) and the
+// sliders always show exactly what is drawn.
+// ---------------------------------------------------------------------------------------------
+const bsliders = ["ba", "bb", "bc", "bd"].map((k) => $(k));
+const wrapEl = document.querySelector(".wrap"), controlsEl = document.querySelector(".controls");
+const bmatrix = () => bsliders.map((s) => parseFloat(s.value));
+const det2 = (m) => m[0] * m[3] - m[1] * m[2];
+const mmul = (P, Q) => [P[0] * Q[0] + P[1] * Q[2], P[0] * Q[1] + P[1] * Q[3], P[2] * Q[0] + P[3] * Q[2], P[2] * Q[1] + P[3] * Q[3]];
+const mapPoly = (m, poly) => poly.map((v) => apply(m, v));
+const area = (poly) => { let s = 0; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; s += p[0] * q[1] - q[0] * p[1]; }); return s / 2; };
+const ZERO = 1e-9;
+const bmat = (m) => `<div class="matrix"><span>${num(m[0])}</span><span>${num(m[1])}</span><span>${num(m[2])}</span><span>${num(m[3])}</span></div>`;
+
+// Each preset lists both matrices; «single» view uses A only. Entries differ from every matrix that
+// a task of lessons 8.2, 8.3, 15.5, 15.6 uses (checked against the task steps), and notes never
+// mention determinants, eigenvalues or singular values.
+const DET_PRESETS = [
+  { id: "free", name: "свободно (тяните кончики векторов)", A: [1.5, 0.5, 0.3, 1.2], B: [1, 0, 1.5, 1], note: "Зелёный параллелограмм — образ единичного квадрата, его вершины — образы (0, 0), e₁, e₁ + e₂, e₂. Серая «Г» — пятно, которое можно двигать. Тяните кончики векторов Ae₁ и Ae₂." },
+  { id: "shears", name: "два сдвига: A горизонтальный, B вертикальный", A: [1, 1.5, 0, 1], B: [1, 0, 1.5, 1], note: "Сдвиги не меняют площадь. А меняется ли результат, если применить их в другом порядке? Переключите порядок в режиме AB и BA." },
+  { id: "rotstretch", name: "A — поворот с растяжением, B — сдвиг", A: [1.2, -0.9, 0.9, 1.2], B: [1, 1.5, 0, 1], note: "Поворот с растяжением и сдвиг: сравните, где окажется «Г» после AB и после BA." },
+  { id: "stretchrot", name: "A — растяжения по осям, B — поворот", A: [2, 0, 0, 0.5], B: [0.8, -0.6, 0.6, 0.8], note: "Растянуть, потом повернуть — или повернуть, потом растянуть? Форма результата разная, а площадь?" },
+  { id: "reflshear", name: "A — отражение, B — сдвиг", A: [0.6, 0.8, 0.8, -0.6], B: [1, 1.5, 0, 1], note: "Отражение переворачивает «Г» зеркально. Посмотрите на цвет образа и на дугу от Ae₁ к Ae₂." },
+  { id: "flatshear", name: "A сплющивает плоскость, B — сдвиг", A: [1, 2, 0.5, 1], B: [1, 0, 1.5, 1], note: "Первый столбец A лежит на одной прямой со вторым: плоскость сплющивается. Найдите вектор, который A отправляет в ноль." },
+];
+const CIRCLE_PRESETS = [
+  { id: "free", name: "свободно (двигайте ползунки)", m: [1.5, 0.5, 0.3, 1.2], note: "Точка x бежит по единичной окружности, Ax — по зелёному эллипсу. Где |Ax| наибольшая и где наименьшая?" },
+  { id: "symmetric", name: "симметричная матрица", m: [2, -1, -1, 1], note: "Для симметричной матрицы форма xᵀAx и длина |Ax| достигают крайних значений в особенных направлениях. Сравните, где именно." },
+  { id: "normal", name: "поворот с растяжением (не симметричная)", m: [1.2, -1.6, 1.6, 1.2], note: "Образ окружности снова окружность. Что при этом происходит с |Ax| и с xᵀAx?" },
+  { id: "shear", name: "сдвиг", m: [1, 1.5, 0, 1], note: "Сдвиг не меняет площадь, но сильно растягивает окружность в одном направлении. Сравните собственное направление и направление наибольшего |Ax|." },
+  { id: "svd-text", name: "матрица из урока про SVD", m: [3, 0, 4, 5], note: "Матрица из разбора в уроке. Найдите по графику наибольшее и наименьшее значения |Ax|; потом включите сингулярные направления." },
+  { id: "rayleigh-text", name: "матрица из урока про отношение Рэлея", m: [0, 2, 0, 0], note: "Матрица из ловушки в уроке. Сравните график xᵀAx с графиком для симметричной матрицы (A + Aᵀ)/2." },
+];
+// Matrices of the lesson texts: only for these the extreme values read off the plots are printed.
+const TEXT_EXAMPLES = [[3, 0, 4, 5], [0, 2, 0, 0]];
+
+// 2x2 SVD in closed form via the symmetric matrix M = AᵀA = [[p, q], [q, r]].
+// sigma1 = sqrt(lambda_max(M)) uses the sum (no cancellation). sigma2 = |det A| / sigma1 instead of
+// sqrt(lambda_min), because lambda_min = half - rad subtracts two nearly equal numbers and loses
+// half the digits when sigma2 is small. When sigma1 = sigma2 (rad ~ 0) the direction v1 = atan2(...)
+// is noise, but then every direction is a singular one, so the result is flagged `iso` and no
+// directions are drawn. Av1, Av2 are computed as A·v, never as sigma·u, so they stay right even
+// when sigma2 = 0.
+function svd2(m) {
+  const [a, b, c, d] = m, p = a * a + c * c, q = a * b + c * d, r = b * b + d * d;
+  const half = (p + r) / 2, rad = Math.hypot((p - r) / 2, q), s1 = Math.sqrt(half + rad);
+  const s2 = s1 > 0 ? Math.abs(det2(m)) / s1 : 0;
+  const iso = !(s1 > 0) || rad <= 1e-9 * half;
+  const phi = 0.5 * Math.atan2(2 * q, p - r);
+  const v1 = [Math.cos(phi), Math.sin(phi)], v2 = [-Math.sin(phi), Math.cos(phi)];
+  return { s1, s2, iso, v1, v2, Av1: apply(m, v1), Av2: apply(m, v2) };
+}
+
+function kernelInfo(m) {
+  const r1 = Math.hypot(m[0], m[1]), r2 = Math.hypot(m[2], m[3]);
+  if (r1 + r2 < ZERO) return { zero: true };
+  const k = r1 >= r2 ? [-m[1], m[0]] : [-m[3], m[2]], n = len(k);
+  const col = Math.hypot(m[0], m[2]) >= Math.hypot(m[1], m[3]) ? [m[0], m[2]] : [m[1], m[3]], cn = len(col);
+  return { zero: false, k: [k[0] / n, k[1] / n], range: [col[0] / cn, col[1] / cn] };
+}
+
+// The «Г»-shaped blob is not symmetric, so a reflection is visible; it has a fixed shape and only moves.
+const BLOB_SHAPE = [[-0.5, -0.5], [0.5, -0.5], [0.5, -0.1], [-0.1, -0.1], [-0.1, 0.5], [-0.5, 0.5]];
+const SQUARE = [[0, 0], [1, 0], [1, 1], [0, 1]];
+let blobPos = [-1.2, 0.9], thetaDeg = 30, drag = null, handles = [], blobScreen = [], lastFrame = null, playId = 0;
+const blobPoly = () => BLOB_SHAPE.map((v) => [v[0] + blobPos[0], v[1] + blobPos[1]]);
+const POS = "#16a34a", NEG = "#ea580c", FIRST = "#0891b2", PURPLE = "#7c3aed";
+
+function polygon(f, pts, fill, stroke, w, dash) {
+  const { g, X, Y } = f;
+  g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  g.strokeStyle = stroke; g.lineWidth = w; g.setLineDash(dash || []); g.stroke(); g.setLineDash([]);
+}
+function infiniteLine(f, u, color, w, dash) {
+  const { g, X, Y, R } = f, k = 3 * R;
+  g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash || []);
+  g.beginPath(); g.moveTo(X(-k * u[0]), Y(-k * u[1])); g.lineTo(X(k * u[0]), Y(k * u[1])); g.stroke(); g.setLineDash([]);
+}
+// Arc from the direction of c1 to the direction of c2 along the short way: counter-clockwise when
+// det > 0, clockwise when det < 0. Drawn in world units so it follows the arrows.
+function turnArc(f, c1, c2, color, rad) {
+  const { g, X, Y } = f, a1 = Math.atan2(c1[1], c1[0]);
+  let da = Math.atan2(c2[1], c2[0]) - a1; da = Math.atan2(Math.sin(da), Math.cos(da));
+  if (len(c1) < ZERO || len(c2) < ZERO || Math.abs(da) < 1e-6) return;
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 2.2; g.beginPath();
+  for (let i = 0; i <= 24; i++) { const t = a1 + da * i / 24; i ? g.lineTo(X(rad * Math.cos(t)), Y(rad * Math.sin(t))) : g.moveTo(X(rad * Math.cos(t)), Y(rad * Math.sin(t))); }
+  g.stroke();
+  const e = a1 + da, tx = -Math.sin(e) * Math.sign(da), ty = Math.cos(e) * Math.sign(da), ex = rad * Math.cos(e), ey = rad * Math.sin(e);
+  const s = 9 / (X(1) - X(0)), nx = -ty, ny = tx;   // arrow head in world units, ~9 px
+  g.beginPath(); g.moveTo(X(ex + tx * s), Y(ey + ty * s));
+  g.lineTo(X(ex - tx * s * 0.2 + nx * s * 0.7), Y(ey - ty * s * 0.2 + ny * s * 0.7));
+  g.lineTo(X(ex - tx * s * 0.2 - nx * s * 0.7), Y(ey - ty * s * 0.2 - ny * s * 0.7)); g.closePath(); g.fill();
+}
+function tipDot(f, v, color) {
+  const { g, X, Y } = f;
+  g.fillStyle = color; g.strokeStyle = "#fff"; g.lineWidth = 2;
+  g.beginPath(); g.arc(X(v[0]), Y(v[1]), 5.5, 0, 2 * Math.PI); g.fill(); g.stroke();
+}
+
+function viewRadius(pts) {
+  const m = Math.max(0, ...pts.flat().filter(Number.isFinite).map(Math.abs));
+  for (const R of [3.4, 5, 7]) if (m * 1.06 <= R) return R;
+  return Math.min(m * 1.06, 40);
+}
+
+function rowsOf(label, m) { return `<div>${label}${bmat(m)}</div>`; }
+
+function renderDet() {
+  const A = matrix(), B = bmatrix(), compose = $("view").value === "compose", order = $("order").value;
+  const first = compose ? (order === "AB" ? B : A) : A, second = compose ? (order === "AB" ? A : B) : null;
+  const fName = compose ? (order === "AB" ? "B" : "A") : "A", sName = order === "AB" ? "A" : "B";
+  const total = compose ? mmul(second, first) : A;
+  const blob = blobPoly();
+  const st = [{ sq: SQUARE, bl: blob }, { sq: mapPoly(first, SQUARE), bl: mapPoly(first, blob) }];
+  if (compose) st.push({ sq: mapPoly(total, SQUARE), bl: mapPoly(total, blob) });
+  const view = setupCanvas($("cv"));
+  const f = frame(view, viewRadius([...st.flatMap((s) => [...s.sq, ...s.bl]), [A[0], A[2]], [A[1], A[3]], [B[0], B[2]], [B[1], B[3]]])), { g, X, Y } = f;
+  lastFrame = f;
+  const dTotal = det2(total), flat = Math.abs(dTotal) < ZERO, col = flat || dTotal > 0 ? POS : NEG;
+  const fill = (c) => c === POS ? "rgba(22,163,74,0.28)" : "rgba(234,88,12,0.28)";
+  polygon(f, st[0].sq, "rgba(37,99,235,0.07)", "rgba(37,99,235,0.75)", 1.6);
+  polygon(f, st[0].bl, "rgba(107,114,128,0.22)", "#6b7280", 1.6);
+  if (compose) {
+    polygon(f, st[1].sq, "rgba(8,145,178,0.14)", FIRST, 1.6); polygon(f, st[1].bl, "rgba(8,145,178,0.14)", FIRST, 1.6);
+  }
+  const last = st[st.length - 1];
+  polygon(f, last.sq, fill(col), col, 2.2); polygon(f, last.bl, fill(col), col, 2.2);
+  const kinfo = kernelInfo(A);
+  if (!compose && flat) {
+    if (!kinfo.zero) {
+      infiniteLine(f, kinfo.range, "rgba(22,163,74,0.9)", 4);
+      infiniteLine(f, kinfo.k, "#c026d3", 2.4, [8, 5]);
+      arrow(f, kinfo.k, "#c026d3", 2.6, "ядро");
+    }
+  }
+  // orientation: e1 -> e2 turns counter-clockwise (blue), the images turn the way det says
+  turnArc(f, [1, 0], [0, 1], "rgba(37,99,235,0.8)", 0.3);
+  const c1 = [first[0], first[2]], c2 = [first[1], first[3]];
+  if (!compose && !flat) turnArc(f, c1, c2, col, 0.45 * Math.min(1, len(c1), len(c2)) + 0.05);
+  if (compose && Math.abs(det2(first)) >= ZERO) turnArc(f, c1, c2, det2(first) < 0 ? NEG : FIRST, 0.45 * Math.min(1, len(c1), len(c2)) + 0.05);
+  if (compose && !flat) { const t1 = [total[0], total[2]], t2 = [total[1], total[3]]; turnArc(f, t1, t2, col, 0.45 * Math.min(1, len(t1), len(t2)) + 0.05); }
+  handles = [];
+  const addHandle = (key, v, color, label) => { arrow(f, v, color, 2.2, label); tipDot(f, v, color); handles.push({ key, v, sx: X(v[0]), sy: Y(v[1]) }); };
+  if (!compose) {
+    addHandle("A1", [A[0], A[2]], "#15803d", "Ae₁"); addHandle("A2", [A[1], A[3]], "#15803d", "Ae₂");
+  } else {
+    const fc = FIRST, sc = "#15803d";
+    addHandle(fName + "1", [first[0], first[2]], fc, fName + "e₁"); addHandle(fName + "2", [first[1], first[3]], fc, fName + "e₂");
+    addHandle(sName + "1", [second[0], second[2]], sc, sName + "e₁"); addHandle(sName + "2", [second[1], second[3]], sc, sName + "e₂");
+  }
+  blobScreen = st[0].bl.map((p) => [X(p[0]), Y(p[1])]);
+  $("cv").classList.add("drag");
+
+  const sqImg = area(st[st.length - 1].sq), S = Math.abs(area(blob)), S2 = Math.abs(area(last.bl));
+  const lines = [];
+  const tot = dTotal;
+  if (!compose) {
+    lines.push(`<div class="mats"><div>A =${bmat(A)}</div></div>`);
+    lines.push(`<p><b>det A = ${num(det2(A))}</b></p>`);
+    lines.push(`<p>Ориентированная площадь образа квадрата = ${num(sqImg)}</p>`);
+    lines.push(`<p>Пятно: S = ${num(S)}, образ S′ = ${num(S2)}<br>S′ / S = ${num(S2 / S)}, |det A| = ${num(Math.abs(det2(A)))}</p>`);
+    lines.push(flat ? (kinfo.zero ? '<p class="hit">A = 0: все векторы уходят в 0</p>' : `<p class="hit">Плоскость сплющилась в прямую. Ядро — векторы вида t·(${num(kinfo.k[0])}; ${num(kinfo.k[1])}): они уходят в 0.</p>`)
+      : `<p class="${tot < 0 ? "warn" : ""}">${tot < 0 ? "Ориентация изменилась: поворот от Ae₁ к Ae₂ идёт по часовой" : "Ориентация сохранилась: поворот от Ae₁ к Ae₂ идёт против часовой"}</p>`);
+  } else {
+    const AB = mmul(A, B), BA = mmul(B, A);
+    lines.push(`<div class="mats">${rowsOf("A =", A)}${rowsOf("B =", B)}${rowsOf("AB =", AB)}${rowsOf("BA =", BA)}</div>`);
+    lines.push(`<p>det A = ${num(det2(A))}, det B = ${num(det2(B))}<br>det A · det B = ${num(det2(A) * det2(B))}</p>`);
+    lines.push(`<p><b>det(AB) = ${num(det2(AB))}, det(BA) = ${num(det2(BA))}</b></p>`);
+    lines.push(`<p>Порядок ${order}: образ квадрата — ориентированная площадь ${num(sqImg)}; пятно S = ${num(S)}, образ S′ = ${num(S2)}, S′ / S = ${num(S2 / S)}</p>`);
+    const same = AB.every((v, i) => Math.abs(v - BA[i]) < 1e-9);
+    lines.push(same ? '<p class="hit">Здесь AB = BA</p>' : '<p class="warn">AB ≠ BA: результаты разные, а определители равны</p>');
+  }
+  $("info").innerHTML = lines.join("");
+  $("legend").innerHTML = compose
+    ? `<span><i class="sw" style="background:rgba(37,99,235,.75)"></i>исходное</span><span><i class="sw" style="background:${FIRST}"></i>после ${fName}</span><span><i class="sw" style="background:${col}"></i>после ${sName}</span>`
+    : `<span><i class="sw" style="background:rgba(37,99,235,.75)"></i>до</span><span><i class="sw" style="background:${POS}"></i>после (ориентация сохранена)</span><span><i class="sw" style="background:${NEG}"></i>после (ориентация перевёрнута)</span>`;
+  const p = DET_PRESETS.find((q) => q.id === presetSel.value);
+  const same = p && p.id !== "free" && p.A.every((v, i) => Math.abs(v - A[i]) < 1e-9) && p.B.every((v, i) => Math.abs(v - B[i]) < 1e-9);
+  $("cap").textContent = same ? p.note : DET_PRESETS[0].note;
+}
+
+function renderCircle() {
+  const m = matrix(), th = thetaDeg * Math.PI / 180, x = [Math.cos(th), Math.sin(th)], Ax = apply(m, x);
+  const sv = svd2(m), showSv = $("sv").checked && !sv.iso, eigOn = $("eigC").checked, e = eigen(m);
+  const N = 720, ang = (k) => 2 * Math.PI * k / N;
+  const nrm = [], quad = [];
+  for (let k = 0; k <= N; k++) { const u = [Math.cos(ang(k)), Math.sin(ang(k))], w = apply(m, u); nrm.push(len(w)); quad.push(u[0] * w[0] + u[1] * w[1]); }
+  const reach = Math.max(...nrm);
+  const view = setupCanvas($("cv")), f = frame(view, Math.max(1.6, 1.15 * reach)), { g, X, Y } = f;
+  g.strokeStyle = "rgba(37,99,235,0.7)"; g.lineWidth = 1.6; g.beginPath(); g.arc(X(0), Y(0), X(1) - X(0), 0, 2 * Math.PI); g.stroke();
+  g.strokeStyle = "#16a34a"; g.lineWidth = 2.4; g.beginPath();
+  for (let k = 0; k <= N; k++) { const w = apply(m, [Math.cos(ang(k)), Math.sin(ang(k))]); k ? g.lineTo(X(w[0]), Y(w[1])) : g.moveTo(X(w[0]), Y(w[1])); }
+  g.stroke();
+  eigenLines(f, e, eigOn);
+  if (showSv) {
+    infiniteLine(f, sv.v1, "rgba(124,58,237,0.25)", 1.5, [4, 4]); infiniteLine(f, sv.v2, "rgba(124,58,237,0.25)", 1.5, [4, 4]);
+    arrow(f, sv.v1, PURPLE, 2.4, "v₁"); arrow(f, sv.v2, PURPLE, 2.4, "v₂");
+    arrow(f, sv.Av1, PURPLE, 2.4, "Av₁"); if (len(sv.Av2) > 1e-6) arrow(f, sv.Av2, PURPLE, 2.4, "Av₂");
+  }
+  arrow(f, x, "#374151", 2.2, "x"); arrow(f, Ax, "#2563eb", 2.4, "Ax");
+  const deg = (v) => (Math.atan2(v[1], v[0]) * 180 / Math.PI + 360) % 360;
+  const vlines = [];
+  if (showSv) for (const v of [sv.v1, sv.v2]) vlines.push([deg(v), PURPLE], [(deg(v) + 180) % 360, PURPLE]);
+  if (eigOn) for (const { v } of e.kind === "two" || e.kind === "one" ? e.list : []) if (v) vlines.push([deg(v), "#dc2626"], [(deg(v) + 180) % 360, "#dc2626"]);
+  const ext = (arr) => {
+    let hi = 0, lo = 0; arr.forEach((v, k) => { if (k < N) { if (v > arr[hi]) hi = k; if (v < arr[lo]) lo = k; } });
+    return { hi: arr[hi], lo: arr[lo], hiK: hi, loK: lo, flat: arr[hi] - arr[lo] < 1e-9 * Math.max(1, Math.abs(arr[hi])) };
+  };
+  const en = ext(nrm), eq = ext(quad);
+  const mark = (ex) => ex.flat ? [] : [ex.hiK, (ex.hiK + N / 2) % N, ex.loK, (ex.loK + N / 2) % N].map((k, i) => ({ k, hi: i < 2 }));
+  $("plots").hidden = false;
+  drawPlot($("pl1"), "|Ax| при x = (cos θ, sin θ)", nrm, 0, Math.max(0.5, 1.12 * en.hi), en, mark(en), vlines, thetaDeg);
+  const M = Math.max(0.5, 1.15 * Math.max(Math.abs(eq.hi), Math.abs(eq.lo)));
+  drawPlot($("pl2"), "xᵀAx", quad, -M, M, eq, mark(eq), vlines, thetaDeg);
+
+  const reveal = TEXT_EXAMPLES.some((t) => t.every((v, i) => Math.abs(v - m[i]) < 1e-9));
+  const lines = [`<p>x = (${num(x[0])}; ${num(x[1])})<br>Ax = (${num(Ax[0])}; ${num(Ax[1])})</p>`,
+    `<p><b>|Ax| = ${num(len(Ax))}</b><br><b>xᵀAx = ${num(x[0] * Ax[0] + x[1] * Ax[1])}</b></p>`];
+  if (reveal) {
+    const at = (k) => `${num(k * 360 / N, 1)}°`;
+    lines.push(`<p>По графикам при θ от 0° до 360°:<br>max |Ax| = ${num(en.hi)} (θ ≈ ${at(en.hiK)}), min |Ax| = ${num(en.lo)} (θ ≈ ${at(en.loK)})<br>max xᵀAx = ${num(eq.hi)}, min xᵀAx = ${num(eq.lo)}</p>`);
+  } else {
+    lines.push(`<p>Точки наибольшего и наименьшего |Ax| отмечены на графике.</p>`);
+  }
+  if ($("sv").checked) {
+    if (sv.iso) lines.push("<p>Образ окружности — окружность (или точка): все направления равноправны, выделенных нет.</p>");
+    else {
+      const angle = (u, w) => Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1]) / (len(u) * len(w))))) * 180 / Math.PI;
+      lines.push(`<p>Угол между v₁ и v₂: ${num(angle(sv.v1, sv.v2), 1)}°<br>${len(sv.Av2) > 1e-6 ? `Угол между Av₁ и Av₂: ${num(angle(sv.Av1, sv.Av2), 1)}°` : "Av₂ = 0: эллипс сплющен в отрезок"}</p>`);
+      if (reveal) lines.push(`<p>v₁ ≈ (${num(sv.v1[0])}; ${num(sv.v1[1])}), v₂ ≈ (${num(sv.v2[0])}; ${num(sv.v2[1])})</p>`);
+    }
+  }
+  $("info").innerHTML = lines.join("");
+  $("mat").innerHTML = m.map((v) => `<span>${num(v, 1)}</span>`).join("");
+  $("legend").innerHTML = '<span><i class="sw" style="background:rgba(37,99,235,.7)"></i>x на окружности</span><span><i class="sw" style="background:var(--image)"></i>Ax на эллипсе</span>'
+    + ($("sv").checked ? `<span><i class="sw" style="background:${PURPLE}"></i>v₁, v₂ и Av₁, Av₂</span>` : "") + (eigOn ? '<span><i class="sw" style="background:var(--eigen)"></i>собственные направления</span>' : "");
+  const p = CIRCLE_PRESETS.find((q) => q.id === presetSel.value);
+  $("cap").textContent = p && p.id !== "free" && p.m.every((v, i) => Math.abs(v - m[i]) < 1e-9) ? p.note : CIRCLE_PRESETS[0].note;
+}
+
+// A curve over theta in [0, 360]: values `ys` at N + 1 points, current angle as a vertical line,
+// extreme points as dots, optional overlay lines (angle, colour).
+function drawPlot(c, title, ys, y0, y1, ex, marks, vlines, thDeg) {
+  const { g, w, h } = setupCanvas(c), L = 34, T = 16, Rr = 8, Bt = 18, N = ys.length - 1;
+  const X = (d) => L + (w - L - Rr) * d / 360, Y = (v) => T + (h - T - Bt) * (1 - (v - y0) / (y1 - y0));
+  g.clearRect(0, 0, w, h);
+  g.font = "11px system-ui, sans-serif"; g.fillStyle = "#6b7280"; g.strokeStyle = "#e5e7eb"; g.lineWidth = 1;
+  for (const d of [0, 90, 180, 270, 360]) { g.beginPath(); g.moveTo(X(d), T); g.lineTo(X(d), h - Bt); g.stroke(); g.fillText(`${d}°`, Math.min(X(d) - 8, w - 26), h - 4); }
+  g.strokeStyle = "#9ca3af"; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - Rr, Y(0)); g.stroke(); g.fillText("0", 18, Y(0) + 4);
+  g.fillStyle = "#374151"; g.fillText(title, L, 11);
+  g.lineWidth = 1.5; g.setLineDash([5, 4]);
+  for (const [d, col] of vlines) { g.strokeStyle = col; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(X(d), T); g.lineTo(X(d), h - Bt); g.stroke(); }
+  g.globalAlpha = 1; g.setLineDash([]);
+  g.strokeStyle = "#2563eb"; g.lineWidth = 2; g.beginPath();
+  ys.forEach((v, k) => { const px = X(360 * k / N), py = Y(v); k ? g.lineTo(px, py) : g.moveTo(px, py); }); g.stroke();
+  if (!ex.flat) {
+    g.setLineDash([3, 3]); g.strokeStyle = "#9ca3af"; g.lineWidth = 1;
+    for (const v of [ex.hi, ex.lo]) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - Rr, Y(v)); g.stroke(); }
+    g.setLineDash([]);
+    for (const { k, hi } of marks) { g.fillStyle = hi ? "#dc2626" : "#16a34a"; g.beginPath(); g.arc(X(360 * k / N), Y(ys[k]), 4, 0, 2 * Math.PI); g.fill(); }
+    g.textAlign = "right"; g.fillStyle = "#dc2626"; g.fillText("max", w - Rr - 2, Y(ex.hi) - 3); g.fillStyle = "#16a34a"; g.fillText("min", w - Rr - 2, Y(ex.lo) + 11); g.textAlign = "left";
+  } else { g.fillStyle = "#6b7280"; g.fillText("постоянна", L + 40, 11); }
+  const k = Math.round(thDeg / 360 * N), px = X(thDeg), py = Y(ys[Math.min(k, N)]);
+  g.strokeStyle = "#374151"; g.lineWidth = 1; g.beginPath(); g.moveTo(px, T); g.lineTo(px, h - Bt); g.stroke();
+  g.fillStyle = "#374151"; g.beginPath(); g.arc(px, py, 4.5, 0, 2 * Math.PI); g.fill();
+}
+
+// Chrome of the new modes: which controls exist, and the CSS classes that reserve space. Returns true
+// when a new mode was rendered, so render() can stop; for the old modes it only restores what they use.
+function renderNew() {
+  const md = modeSel.value, isDet = md === "det", isCircle = md === "circle", isNew = isDet || isCircle;
+  const compose = isDet && $("view").value === "compose";
+  $("tBox").hidden = isNew; $("eigBox").hidden = isNew;
+  $("viewBox").hidden = !isDet; $("orderBox").hidden = !compose; $("bGrp").hidden = !compose;
+  $("thBox").hidden = !isCircle; $("svBox").hidden = !isCircle; $("eigCBox").hidden = !isCircle; $("circButtons").hidden = !isCircle;
+  $("plots").hidden = !isCircle;
+  $("matHead").hidden = isDet; $("mat").hidden = isDet;
+  controlsEl.classList.toggle("compact", isNew);
+  // The text example [[3, 0], [4, 5]] has entries up to 5; the old modes keep the range [-3, 3].
+  setRange(isCircle ? 5 : 3);
+  wrapEl.className = "wrap" + (isDet ? (compose ? " compact-cmp" : " compact-det") : isCircle ? " compact-circle" : "");
+  if (!isDet) $("cv").classList.remove("drag");
+  if (!isNew) return false;
+  $("iterButtons").hidden = true; $("nBox").hidden = true; $("normBox").hidden = true;
+  $("tbl").innerHTML = "";
+  const m = matrix(), b = bmatrix();
+  ["a", "b", "c", "d"].forEach((k, i) => { $(k === "c" ? "cv_" : k + "v").textContent = num(m[i], 1); });
+  ["pv", "qv", "rv", "sv_"].forEach((k, i) => { $(k).textContent = num(b[i], 1); });
+  $("thv").textContent = `${Math.round(thetaDeg)}°`;
+  if (isDet) renderDet(); else renderCircle();
+  return true;
+}
+
+function setRange(lim) { if (sliders[0].max !== String(lim)) for (const s of sliders) { s.min = -lim; s.max = lim; } }
+function fillPresets(list) {
+  presetSel.innerHTML = "";
+  for (const p of list) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; presetSel.appendChild(o); }
+}
+const presetList = () => (modeSel.value === "det" ? DET_PRESETS : modeSel.value === "circle" ? CIRCLE_PRESETS : PRESETS);
+function applyPreset(p) {
+  setMatrix(p.m || p.A);
+  if (p.B) bsliders.forEach((s, i) => { s.value = p.B[i]; });
+}
+
+// Pointer interaction in «det»: drag a vector tip (rounded to the slider grid, with a pull toward
+// det = 0 when a grid point with exactly det = 0 is near) or move the blob.
+function snapColumn(M, j, wx, wy) {
+  const clampR = (v) => Math.max(-3, Math.min(3, Math.round(v * 10) / 10));
+  const gx = Math.round(wx * 10), gy = Math.round(wy * 10);
+  let best = null, bestD = Infinity, zero = null, zeroD = Infinity;
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+    const x = clampR((gx + dx) / 10), y = clampR((gy + dy) / 10), n = M.slice();
+    n[j] = x; n[2 + j] = y;
+    const dist = Math.hypot(x - wx, y - wy);
+    if (dist < bestD) { bestD = dist; best = [x, y]; }
+    if (Math.abs(det2(n)) < ZERO && dist < zeroD) { zeroD = dist; zero = [x, y]; }
+  }
+  return zero && zeroD <= 0.2 ? zero : best;
+}
+function inPoly(pts, x, y) {
+  let ins = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    if ((pts[i][1] > y) !== (pts[j][1] > y) && x < (pts[j][0] - pts[i][0]) * (y - pts[i][1]) / (pts[j][1] - pts[i][1]) + pts[i][0]) ins = !ins;
+  }
+  return ins;
+}
+const canvasXY = (ev) => { const r = $("cv").getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+const toWorld = (px, py) => [(px - lastFrame.w / 2) / (lastFrame.X(1) - lastFrame.X(0)), (lastFrame.h / 2 - py) / (lastFrame.X(1) - lastFrame.X(0))];
+$("cv").addEventListener("pointerdown", (ev) => {
+  if (modeSel.value !== "det" || !lastFrame) return;
+  const [px, py] = canvasXY(ev), reach = ev.pointerType === "mouse" ? 14 : 24;
+  let best = null, bd = reach;
+  for (const h of handles) { const d = Math.hypot(h.sx - px, h.sy - py); if (d < bd) { bd = d; best = h; } }
+  if (best) drag = { kind: "tip", key: best.key };
+  else if (inPoly(blobScreen, px, py)) { const w = toWorld(px, py); drag = { kind: "blob", dx: blobPos[0] - w[0], dy: blobPos[1] - w[1] }; }
+  if (drag) { $("cv").setPointerCapture(ev.pointerId); ev.preventDefault(); }
+});
+$("cv").addEventListener("pointermove", (ev) => {
+  if (!drag) return;
+  const [px, py] = canvasXY(ev), w = toWorld(px, py);
+  if (drag.kind === "blob") blobPos = [Math.max(-3, Math.min(3, w[0] + drag.dx)), Math.max(-3, Math.min(3, w[1] + drag.dy))];
+  else {
+    const isA = drag.key[0] === "A", j = +drag.key[1] - 1, M = isA ? matrix() : bmatrix(), t = snapColumn(M, j, w[0], w[1]);
+    (isA ? sliders : bsliders)[j].value = t[0]; (isA ? sliders : bsliders)[2 + j].value = t[1];
+  }
+  render();
+});
+const endDrag = () => { drag = null; };
+$("cv").addEventListener("pointerup", endDrag); $("cv").addEventListener("pointercancel", endDrag);
+
+function stopPlay() { if (playId) { cancelAnimationFrame(playId); playId = 0; } $("play").textContent = "▶ Запустить"; }
+function togglePlay() {
+  if (playId) { stopPlay(); return; }
+  $("play").textContent = "❚❚ Остановить";
+  let last = performance.now();
+  const tick = (t) => {
+    thetaDeg = (thetaDeg + (t - last) * 0.04) % 360; last = t;   // 40° per second
+    $("th").value = Math.round(thetaDeg); render(); playId = requestAnimationFrame(tick);
+  };
+  playId = requestAnimationFrame(tick);
+}
+
+let lastMode = "map";
+function onModeChange() {
+  const md = modeSel.value, wasNew = lastMode === "det" || lastMode === "circle", isNew = md === "det" || md === "circle";
+  stopPlay(); setRange(md === "circle" ? 5 : 3);
+  if (isNew || wasNew) {
+    fillPresets(presetList());
+    if (md === "det" || md === "circle") { applyPreset(presetList()[0]); presetSel.value = "free"; }
+    else { setMatrix(PRESETS[0].m); presetSel.value = "free"; }
+  }
+  lastMode = md;
+}
+
 const init = PRESETS.find((p) => p.id === params.get("p")) || PRESETS[0];
 presetSel.value = init.id;
 setMatrix(init.m);
@@ -299,8 +714,36 @@ if (params.has("n")) $("n").value = params.get("n");
 if (params.get("norm") === "1") $("norm").checked = true;
 if (params.get("eig") === "0") $("eig").checked = false;
 
-presetSel.addEventListener("change", () => { setMatrix(PRESETS.find((p) => p.id === presetSel.value).m); render(); });
+const um = params.get("mode");
+if (um === "det" || um === "circle") {
+  modeSel.value = um; lastMode = um; setRange(um === "circle" ? 5 : 3); fillPresets(presetList());
+  const pp = presetList().find((q) => q.id === params.get("p")) || presetList()[0];
+  presetSel.value = pp.id; applyPreset(pp);
+  if (fromUrl.every((v) => v !== null && Number.isFinite(parseFloat(v)))) { setMatrix(fromUrl.map(parseFloat)); presetSel.value = "free"; }
+  if (um === "det") {
+    if (params.get("view") === "compose") $("view").value = "compose";
+    if (params.get("order") === "BA") $("order").value = "BA";
+    const bq = (params.get("B") || "").split(",").map(parseFloat);
+    if (bq.length === 4 && bq.every(Number.isFinite)) { bsliders.forEach((s, i) => { s.value = bq[i]; }); presetSel.value = "free"; }
+    const bpos = [params.get("bx"), params.get("by")].map(parseFloat);
+    if (bpos.every(Number.isFinite)) blobPos = bpos.map((v) => Math.max(-3, Math.min(3, v)));
+  } else {
+    const t0 = parseFloat(params.get("th"));
+    if (Number.isFinite(t0)) thetaDeg = ((t0 % 360) + 360) % 360;
+    $("th").value = Math.round(thetaDeg);
+    if (params.get("sv") === "1") $("sv").checked = true;
+    if (params.get("eig") === "1") $("eigC").checked = true;
+    if (params.get("play") === "1") requestAnimationFrame(togglePlay);
+  }
+}
+
+presetSel.addEventListener("change", () => { applyPreset(presetList().find((p) => p.id === presetSel.value)); render(); });
 sliders.forEach((s) => s.addEventListener("input", render));
+bsliders.forEach((s) => s.addEventListener("input", render));
+for (const id of ["view", "order", "sv", "eigC"]) $(id).addEventListener("input", render);
+$("th").addEventListener("input", () => { thetaDeg = parseFloat($("th").value); render(); });
+$("play").addEventListener("click", togglePlay);
+modeSel.addEventListener("input", onModeChange);
 for (const id of ["mode", "t", "n", "norm", "eig"]) $(id).addEventListener("input", render);
 $("step").addEventListener("click", () => { $("n").value = Math.min(20, +$("n").value + 1); render(); });
 $("back").addEventListener("click", () => { $("n").value = Math.max(0, +$("n").value - 1); render(); });
