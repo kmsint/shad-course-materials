@@ -96,15 +96,16 @@
 const $ = (id) => document.getElementById(id);
 
 // Limits keep every number in the table at most 5-6 characters, so it fits a 343 px iframe.
-const MIN_POINTS = 2, MAX_POINTS = 7, YMAX = 40;
+const MIN_POINTS = 2, MAX_POINTS = 7, YMAX = 40, DRAG_MAX = 10;
+// Dragging sets y only within ±DRAG_MAX, so the demo cannot be used to type in the data of a
+// lesson problem. A node made by «+ точка» lies on the polynomial and may exceed it (up to YMAX).
 
-// Presets are values at x = 0, 1, 2, … Lessons open one by ?p=<id>, or give the values by
-// ?y=1,2,4,8 (integers, |y| <= 40, 2..7 of them). ?mode=trap shows the slider c (lesson 7.6,
+// Presets are values at x = 0, 1, 2, … (all within ±DRAG_MAX). Lessons open one by ?p=<id>
+// (no free data input by URL). ?mode=trap shows the slider c (lesson 7.6,
 // «Лагранж»), ?mode=extend (default) hides it. ?ref=1 overlays 2ˣ, ?c=<number> presets c.
 // None of the presets equals the data of a problem of lesson 7.6 or 7.5.
 const PRESETS = [
   { id: "pow2", name: "1, 2, 4, 8", y: [1, 2, 4, 8] },
-  { id: "pow2b", name: "1, 2, 4, 8, 16", y: [1, 2, 4, 8, 16] },
   { id: "squares", name: "0, 1, 4, 9", y: [0, 1, 4, 9] },
   { id: "line", name: "1, 3, 5, 7", y: [1, 3, 5, 7] },
   { id: "zigzag", name: "1, −1, 1, −1", y: [1, -1, 1, -1] },
@@ -341,6 +342,7 @@ function render() {
 
 // ---- interaction -----------------------------------------------------------------------------
 
+function clampDrag(v) { return Math.max(-DRAG_MAX, Math.min(DRAG_MAX, Math.round(v))); }
 function clampY(v) { return Math.max(-YMAX, Math.min(YMAX, Math.round(v))); }
 
 function setPoints(ys) { state.ys = ys; state.c = 0; state.sel = Math.min(state.sel, ys.length - 1); fitRange(); render(); }
@@ -380,9 +382,11 @@ cv.addEventListener("pointerdown", (e) => {
 cv.addEventListener("pointermove", (e) => {
   if (!state.drag) return;
   const { i, off } = state.drag;
-  const v = clampY(geom.invY(pointerPos(e).y - off));
-  const lo = Math.ceil(state.ylo), hi = Math.floor(state.yhi);
-  const nv = Math.max(lo, Math.min(hi, v));
+  const v = Math.round(geom.invY(pointerPos(e).y - off));
+  // Clamp only once the pointer asks for another value: a node at 15 does not jump on grab.
+  if (v === state.ys[i]) return;
+  // the pointer is captured, so dragging past the canvas edge keeps going up to ±DRAG_MAX
+  const nv = clampDrag(v);
   if (nv !== state.ys[i]) { state.ys[i] = nv; render(); }
 });
 function endDrag() { if (state.drag) { state.drag = null; fitRange(); render(); } }
@@ -392,7 +396,10 @@ cv.addEventListener("keydown", (e) => {
   const n = state.ys.length;
   if (e.key === "ArrowLeft") state.sel = (state.sel + n - 1) % n;
   else if (e.key === "ArrowRight") state.sel = (state.sel + 1) % n;
-  else if (e.key === "ArrowUp" || e.key === "ArrowDown") state.ys[state.sel] = clampY(state.ys[state.sel] + (e.key === "ArrowUp" ? 1 : -1));
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    const d = e.key === "ArrowUp" ? 1 : -1, v = state.ys[state.sel] + d;
+    if (Math.abs(v) <= DRAG_MAX || Math.abs(v) < Math.abs(state.ys[state.sel])) state.ys[state.sel] = v;
+  }
   else return;
   e.preventDefault(); fitRange(); render();
 });
@@ -404,10 +411,6 @@ window.addEventListener("resize", render);
 
 const p0 = PRESETS.find((p) => p.id === params.get("p"));
 if (p0) state.ys = p0.y.slice();
-if (params.has("y")) {
-  const ys = params.get("y").split(",").map((s) => Number(s.trim()));
-  if (ys.length >= MIN_POINTS && ys.length <= MAX_POINTS && ys.every((v) => Number.isInteger(v) && Math.abs(v) <= YMAX)) state.ys = ys;
-}
 state.trap = params.get("mode") === "trap";
 state.ref = params.get("ref") === "1";
 if (state.trap && params.has("c")) { const c = parseFloat(params.get("c")); if (Number.isFinite(c)) state.c = Math.max(-1, Math.min(1, c)); }
@@ -415,7 +418,9 @@ fitRange();
 render();
 
 // Hooks for the headless check.
-window.demo = { evalCurve, state: () => ({ ys: state.ys.slice(), c: state.c }), geom: () => geom, setC: (c) => { state.c = c; render(); } };
+window.demo = { evalCurve, state: () => ({ ys: state.ys.slice(), c: state.c }), geom: () => geom, setC: (c) => { state.c = c; render(); },
+  // headless check only: sets arbitrary data to test layout and arithmetic; no UI path uses it
+  setYs: (ys) => setPoints(ys.slice()) };
 </script>
 </body>
 </html>
