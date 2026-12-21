@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Многочлен через точки</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --next:#dc2626; --ref:#9ca3af; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { font-size: 14px; }
+  select, input[type=range] { font: inherit; }
+  select { max-width: 100%; }
+  .check { display:flex; align-items:center; gap: 6px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  /* Mobile order: canvas, readout, c slider, caption, table. The table is last because its row
+     count changes with the number of points, and nothing above it may move. */
+  .main { display:grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px;
+          grid-template-areas: "cv" "ro" "cc" "cap" "tb"; }
+  @media (min-width: 700px) {
+    .main { grid-template-columns: minmax(0, 1fr) 360px; align-items: start;
+            grid-template-areas: "cv ro" "cv cc" "cap tb"; }
+  }
+  .a-cv { grid-area: cv; } .a-ro { grid-area: ro; } .a-cc { grid-area: cc; } .a-cap { grid-area: cap; } .a-tb { grid-area: tb; }
+  .canvas-box { position: relative; width: 100%; height: 250px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  @media (min-width: 700px) { .canvas-box { height: 340px; } }
+  canvas { display:block; width: 100%; height: 100%; touch-action: none; cursor: ns-resize; }
+  canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .legend { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .legend span { display:inline-block; margin-right: 12px; }
+  .sw { display:inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  .dot { display:inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
+  .readout { font-size: 14px; }
+  .big { font-size: 20px; font-weight: 600; min-height: 1.5em; font-variant-numeric: tabular-nums; }
+  .big em { font-style: normal; color: var(--next); }
+  .deg { min-height: 2.9em; margin: 2px 0; }
+  .trap .deg { min-height: 4.4em; }
+  .newton { min-height: 2.9em; overflow-wrap: anywhere; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .trap .newton { min-height: 4.4em; }
+  .refline { min-height: 1.45em; color: var(--muted); }
+  .cbox { background: var(--panel); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+  .cbox input[type=range] { width: 100%; }
+  .cbox b { display:inline-block; min-width: 3.4em; font-variant-numeric: tabular-nums; }
+  .cbox .row { display:flex; align-items:center; justify-content: space-between; gap: 8px; }
+  .caption { color: var(--muted); font-size: 14px; min-height: 4.4em; }
+  .tbl { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { text-align: center; padding: 3px 1px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; }
+  th.row { text-align: left; padding-right: 4px; }
+  td.new { color: var(--next); font-weight: 600; }
+  td.stale { opacity: .3; }
+  .tnote { color: var(--muted); font-size: 13px; margin-top: 4px; min-height: 4.2em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Многочлен через точки x = 0, 1, 2, …</h1>
+  <div class="controls">
+    <label>Пример <select id="preset"></select></label>
+    <button id="add" class="primary">+ точка</button>
+    <button id="del">− точка</button>
+    <label class="check"><input id="ref" type="checkbox"> показать 2ˣ</label>
+  </div>
+  <div class="main">
+    <div class="a-cv">
+      <div class="canvas-box"><canvas id="cv" tabindex="0" aria-label="Точки; потяните вверх или вниз, либо стрелками"></canvas></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="a-ro readout">
+      <div class="big" id="pnext"></div>
+      <div class="deg" id="deg"></div>
+      <div class="newton" id="newton"></div>
+      <div class="refline" id="refline"></div>
+    </div>
+    <div class="a-cc cbox" id="cbox">
+      <div class="row"><span>добавить c·(x−x₀)…(x−xₙ)</span><span>c = <b id="cv_"></b></span></div>
+      <input id="c" type="range" min="-1" max="1" step="0.005" value="0" aria-label="c">
+      <div class="row"><button id="fit" hidden>подогнать к 2ˣ</button><button id="c0">c = 0</button></div>
+    </div>
+    <div class="a-cap caption" id="cap"></div>
+    <div class="a-tb">
+      <div class="tbl"><table id="tbl"></table></div>
+      <div class="tnote" id="tnote"></div>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// Limits keep every number in the table at most 5-6 characters, so it fits a 343 px iframe.
+const MIN_POINTS = 2, MAX_POINTS = 7, YMAX = 40, DRAG_MAX = 10;
+// Dragging sets y only within ±DRAG_MAX, so the demo cannot be used to type in the data of a
+// lesson problem. A node made by «+ точка» lies on the polynomial and may exceed it (up to YMAX).
+
+// Presets are values at x = 0, 1, 2, … (all within ±DRAG_MAX). Lessons open one by ?p=<id>
+// (no free data input by URL). ?mode=trap shows the slider c (lesson 7.6,
+// «Лагранж»), ?mode=extend (default) hides it. ?ref=1 overlays 2ˣ, ?c=<number> presets c.
+// None of the presets equals the data of a problem of lesson 7.6 or 7.5.
+const PRESETS = [
+  { id: "pow2", name: "1, 2, 4, 8", y: [1, 2, 4, 8] },
+  { id: "squares", name: "0, 1, 4, 9", y: [0, 1, 4, 9] },
+  { id: "line", name: "1, 3, 5, 7", y: [1, 3, 5, 7] },
+  { id: "zigzag", name: "1, −1, 1, −1", y: [1, -1, 1, -1] },
+  { id: "zeros", name: "0, 0, 0, 0", y: [0, 0, 0, 0] },
+];
+const CUSTOM = { id: "custom", name: "свои точки", y: null };
+
+const params = new URLSearchParams(location.search);
+const state = { ys: PRESETS[0].y.slice(), c: 0, ref: false, trap: false, sel: 0, ylo: -1, yhi: 9, drag: null };
+
+// ---- exact arithmetic on the integer data -------------------------------------------------
+
+// rows[k][j] = Δ^k P(j), all integers (differences of integers).
+function diffRows(ys) {
+  const rows = [ys.slice()];
+  while (rows[rows.length - 1].length > 1) {
+    const p = rows[rows.length - 1];
+    rows.push(p.slice(1).map((v, i) => v - p[i]));
+  }
+  return rows;
+}
+
+// Newton form: coefficients are the left column of the table (Δ^k P(0)).
+function leftColumn(ys) { return diffRows(ys).map((r) => r[0]); }
+
+function binom(m, k) { let r = 1; for (let i = 0; i < k; i++) r = (r * (m - i)) / (i + 1); return r; }
+function factorial(n) { let r = 1; for (let i = 2; i <= n; i++) r *= i; return r; }
+
+// P(N), N = number of points = the next integer node: sum of Δ^k P(0)·C(N, k), exact integers.
+function nextValue(ys) {
+  const N = ys.length;
+  return leftColumn(ys).reduce((s, d, k) => s + d * binom(N, k), 0);
+}
+
+// Table extended by one diagonal, the way lesson 7.6 does it: the bottom row stays constant, each
+// cell is its left neighbour plus the new cell below it. cells[k][j], j = 0..N-k.
+function extendedRows(ys) {
+  const N = ys.length, rows = diffRows(ys).map((r) => r.slice());
+  let below = null;
+  for (let k = N - 1; k >= 0; k--) {
+    const last = rows[k][rows[k].length - 1];
+    const nv = below === null ? last : last + below;
+    rows[k].push(nv);
+    below = nv;
+  }
+  return rows;
+}
+
+// Real evaluation of the curve: Newton form plus c·x(x−1)…(x−n). Doubles are enough here.
+function evalCurve(x) {
+  const ys = state.ys, d = leftColumn(ys);
+  let term = 1, s = 0, omega = 1;
+  for (let k = 0; k < d.length; k++) {
+    s += d[k] * term;
+    term = (term * (x - k)) / (k + 1);
+  }
+  for (let i = 0; i < ys.length; i++) omega *= x - i;
+  return s + state.c * omega;
+}
+
+// ---- formatting ----------------------------------------------------------------------------
+
+function num(x) {
+  if (!Number.isFinite(x)) return "—";
+  let s = (Math.round(x * 100) / 100).toFixed(2).replace(/\.?0+$/, "");
+  if (s === "-0") s = "0";
+  return s.replace(".", ",").replace("-", "−");
+}
+const sup = (n) => String(n).split("").map((ch) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+ch]).join("");
+const int = (v) => String(v).replace("-", "−");
+
+function newtonText(ys) {
+  const d = leftColumn(ys), parts = [];
+  d.forEach((a, k) => {
+    if (a === 0) return;
+    const basis = k === 0 ? "" : k === 1 ? "x" : `C(x, ${k})`;
+    const mag = Math.abs(a), body = basis === "" ? String(mag) : mag === 1 ? basis : `${mag}·${basis}`;
+    parts.push(parts.length === 0 ? (a < 0 ? "−" : "") + body : (a < 0 ? " − " : " + ") + body);
+  });
+  return "P(x) = " + (parts.length ? parts.join("") : "0");
+}
+
+function omegaText(N) {
+  if (N <= 4) return Array.from({ length: N }, (_, i) => (i === 0 ? "x" : `(x−${i})`)).join("");
+  return `x(x−1)…(x−${N - 1})`;
+}
+
+// ---- canvas ----------------------------------------------------------------------------------
+
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+
+// Fit the y range to the data points only (not to the curve): with c ≠ 0 the curve is meant to
+// leave the picture. The range is frozen while a point is being dragged, so the axis does not
+// slide under the finger.
+function fitRange() {
+  let lo = Math.min(...state.ys), hi = Math.max(...state.ys);
+  const dataSpan = Math.max(hi - lo, 6), nv = nextValue(state.ys);
+  // The next value joins the range when it is within reach, so the red marker is visible for
+  // ordinary data; a huge one (wild data, c ≠ 0) is shown by an edge arrow instead.
+  if (Math.abs(nv - (hi + lo) / 2) <= 2.5 * dataSpan) { lo = Math.min(lo, nv); hi = Math.max(hi, nv); }
+  const span = Math.max(hi - lo, 6), mid = (hi + lo) / 2, half = span * 0.6;
+  state.ylo = mid - half; state.yhi = mid + half;
+}
+
+function niceStep(span) {
+  const raw = span / 5, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const k of [1, 2, 5, 10]) if (raw <= k * mag) return k * mag;
+  return 10 * mag;
+}
+
+let geom = null;
+function draw() {
+  const view = setupCanvas($("cv")), { g, w, h } = view;
+  const N = state.ys.length, padL = 30, padR = 12, padT = 14, padB = 22;
+  const pw = w - padL - padR, ph = h - padT - padB, xmin = -0.45, xmax = N + 0.45;
+  const X = (x) => padL + ((x - xmin) / (xmax - xmin)) * pw;
+  const Y = (y) => padT + ((state.yhi - y) / (state.yhi - state.ylo)) * ph;
+  const invY = (py) => state.yhi - ((py - padT) / ph) * (state.yhi - state.ylo);
+  geom = { X, Y, invY, N, w, h };
+  g.clearRect(0, 0, w, h);
+
+  g.strokeStyle = "#eef0f4"; g.lineWidth = 1; g.fillStyle = "#6b7280"; g.font = "11px system-ui, sans-serif";
+  const st = niceStep(state.yhi - state.ylo);
+  g.textAlign = "right";
+  for (let t = Math.ceil(state.ylo / st) * st; t <= state.yhi + 1e-9; t += st) {
+    g.beginPath(); g.moveTo(padL, Y(t)); g.lineTo(w - padR, Y(t)); g.stroke();
+    g.fillText(int(Math.round(t * 100) / 100), padL - 4, Y(t) + 4);
+  }
+  g.textAlign = "center";
+  for (let i = 0; i <= N; i++) {
+    g.beginPath(); g.moveTo(X(i), padT); g.lineTo(X(i), padT + ph); g.stroke();
+    g.fillText(String(i), X(i), h - 6);
+  }
+  if (state.ylo < 0 && state.yhi > 0) { g.strokeStyle = "#9ca3af"; g.beginPath(); g.moveTo(padL, Y(0)); g.lineTo(w - padR, Y(0)); g.stroke(); }
+
+  g.save();
+  g.beginPath(); g.rect(padL, padT, pw, ph); g.clip();
+  if (state.ref) {
+    g.strokeStyle = "#9ca3af"; g.lineWidth = 2; g.setLineDash([6, 4]); g.beginPath();
+    for (let i = 0; i <= 160; i++) { const x = xmin + ((xmax - xmin) * i) / 160, y = Math.pow(2, x); i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)); }
+    g.stroke(); g.setLineDash([]);
+  }
+  g.strokeStyle = "#2563eb"; g.lineWidth = 2.4; g.beginPath();
+  for (let i = 0; i <= 320; i++) { const x = xmin + ((xmax - xmin) * i) / 320, y = evalCurve(x); i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)); }
+  g.stroke();
+  g.restore();
+
+  // The next node x = N: where the curve (or the 2ˣ overlay) lands, an arrow at the edge when off-screen.
+  const pn = evalCurve(N), py = Y(pn);
+  const marker = (yy, color, hollow) => {
+    const inside = yy >= padT + 4 && yy <= padT + ph - 4;
+    g.fillStyle = color; g.strokeStyle = color; g.lineWidth = 2;
+    if (inside) {
+      g.beginPath(); g.arc(X(N), yy, 6, 0, 2 * Math.PI);
+      if (hollow) { g.fillStyle = "#fff"; g.fill(); g.stroke(); } else g.fill();
+    } else {
+      const up = yy < padT, ty = up ? padT + 3 : padT + ph - 3, dir = up ? 1 : -1;
+      g.beginPath(); g.moveTo(X(N), ty); g.lineTo(X(N) - 7, ty + 11 * dir); g.lineTo(X(N) + 7, ty + 11 * dir); g.closePath(); g.fill();
+    }
+  };
+  if (state.ref) marker(Y(Math.pow(2, N)), "#9ca3af", true);
+  marker(py, "#dc2626", false);
+
+  g.font = "12px system-ui, sans-serif";
+  state.ys.forEach((v, i) => {
+    const focus = document.activeElement === $("cv") && state.sel === i;
+    g.fillStyle = "#1f2430"; g.beginPath(); g.arc(X(i), Y(v), 7, 0, 2 * Math.PI); g.fill();
+    if (focus) { g.strokeStyle = "#2563eb"; g.lineWidth = 2; g.beginPath(); g.arc(X(i), Y(v), 11, 0, 2 * Math.PI); g.stroke(); }
+    g.fillStyle = "#1f2430"; g.textAlign = "center";
+    g.fillText(int(v), X(i), Y(v) < padT + 24 ? Y(v) + 22 : Y(v) - 12);
+  });
+}
+
+// ---- readouts --------------------------------------------------------------------------------
+
+function render() {
+  const ys = state.ys, N = ys.length, c = state.c;
+  const base = nextValue(ys), full = base + c * factorial(N);
+  $("cv_").textContent = num(c);
+  $("c").value = c;
+  $("add").disabled = N >= MAX_POINTS; $("del").disabled = N <= MIN_POINTS;
+  $("cbox").hidden = !state.trap;
+  document.body.classList.toggle("trap", state.trap);
+  $("fit").hidden = !state.ref;
+  $("ref").checked = state.ref;
+
+  const big = $("pnext");
+  big.dataset.base = String(base); big.dataset.value = String(full);
+  big.innerHTML = c === 0 ? `P(${N}) = <em>${int(base)}</em>` : `P(${N}) = ${int(base)} ${c < 0 ? "−" : "+"} ${num(Math.abs(c))}·${factorial(N)} = <em>${num(full)}</em>`;
+
+  const d = leftColumn(ys);
+  let deg = -1; d.forEach((a, k) => { if (a !== 0) deg = k; });
+  let degText;
+  if (c !== 0) degText = `Степень теперь ${N}, а не ≤ ${N - 1}. Кривая проходит через все точки, но P(${N}) может быть любым: без условия на степень ответа нет.`;
+  else if (deg < 0) degText = "Нулевой многочлен.";
+  else if (deg < N - 1) degText = `Степень ${deg}, хотя точек ${N}: многочлен проще, чем мог бы быть.`;
+  else degText = `Степень ${deg}: единственный многочлен степени не выше ${N - 1} через эти точки.`;
+  $("deg").textContent = degText;
+
+  $("newton").textContent = newtonText(ys) + (c !== 0 ? ` ${c < 0 ? "−" : "+"} ${num(Math.abs(c))}·${omegaText(N)}` : "");
+  $("refline").textContent = state.ref ? `2${sup(N)} = ${Math.pow(2, N)}${c === 0 ? `, а P(${N}) = ${int(base)}` : ""}` : "";
+
+  $("legend").innerHTML = '<span><i class="dot" style="background:#1f2430"></i>точки (тяните)</span><span><i class="sw" style="background:#2563eb"></i>многочлен</span><span><i class="dot" style="background:#dc2626"></i>P(' + N + ")</span>" + (state.ref ? '<span><i class="sw" style="background:#9ca3af"></i>2ˣ</span>' : "");
+
+  // Difference table; the red diagonal is the extension by one node, dimmed when c ≠ 0 because
+  // adding a multiple of x(x−1)…(x−n) breaks the «constant bottom row» that the extension uses.
+  const ext = extendedRows(ys), head = ["<tr><th class=\"row\">x</th>"];
+  for (let j = 0; j <= N; j++) head.push(`<th>${j}</th>`);
+  const rows = [head.join("") + "</tr>"];
+  ext.forEach((r, k) => {
+    const label = k === 0 ? "P" : k === 1 ? "Δ" : "Δ" + "²³⁴⁵⁶⁷"[k - 2];
+    const cells = r.map((v, j) => `<td class="${j === N - k ? "new" + (c !== 0 ? " stale" : "") : ""}">${int(v)}</td>`);
+    rows.push(`<tr><th class="row">${label}</th>${cells.join("")}</tr>`);
+  });
+  $("tbl").innerHTML = rows.join("");
+  $("tnote").textContent = c === 0
+    ? `Красная диагональ: нижняя строка продолжена тем же числом, остальное — сложением (так получается P(${N}) = ${int(base)}).`
+    : "Продолжение таблицы (бледная диагональ) годится только для многочлена степени не выше " + (N - 1) + ".";
+
+  $("cap").textContent = state.trap
+    ? `Произведение ${omegaText(N)} равно нулю в каждой из точек, поэтому с любым c кривая через них проходит. А в точке ${N} оно равно ${factorial(N)}, и P(${N}) сдвигается на c·${factorial(N)}.`
+    : `Тяните точки вверх и вниз (или стрелками на клавиатуре). Многочлен степени не выше ${N - 1} через эти точки один, поэтому P(${N}) определено однозначно. «+ точка» ставит новую точку на сам многочлен.`;
+
+  const sel = $("preset");
+  const m = PRESETS.find((p) => p.y.length === N && p.y.every((v, i) => v === ys[i]));
+  sel.value = m ? m.id : "custom";
+  draw();
+}
+
+// ---- interaction -----------------------------------------------------------------------------
+
+function clampDrag(v) { return Math.max(-DRAG_MAX, Math.min(DRAG_MAX, Math.round(v))); }
+function clampY(v) { return Math.max(-YMAX, Math.min(YMAX, Math.round(v))); }
+
+function setPoints(ys) { state.ys = ys; state.c = 0; state.sel = Math.min(state.sel, ys.length - 1); fitRange(); render(); }
+
+const presetSel = $("preset");
+for (const p of PRESETS.concat([CUSTOM])) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.name; presetSel.appendChild(o); }
+presetSel.addEventListener("change", () => { const p = PRESETS.find((q) => q.id === presetSel.value); if (p) setPoints(p.y.slice()); else render(); });
+
+// A new node goes onto the current polynomial (when its value fits), so the table shows the
+// extra constant row turning to zeros; dragging it away then raises the degree.
+$("add").addEventListener("click", () => { if (state.ys.length < MAX_POINTS) setPoints(state.ys.concat([clampY(nextValue(state.ys))])); });
+$("del").addEventListener("click", () => { if (state.ys.length > MIN_POINTS) setPoints(state.ys.slice(0, -1)); });
+$("ref").addEventListener("change", () => { state.ref = $("ref").checked; render(); });
+$("c").addEventListener("input", () => { state.c = parseFloat($("c").value); render(); });
+$("c0").addEventListener("click", () => { state.c = 0; render(); });
+// c with which the curve reaches 2^N at the next node; clamped to the slider range.
+$("fit").addEventListener("click", () => {
+  const N = state.ys.length, need = (Math.pow(2, N) - nextValue(state.ys)) / factorial(N);
+  state.c = Math.max(-1, Math.min(1, Math.round(need * 1e6) / 1e6)); render();
+});
+
+const cv = $("cv");
+function pointerPos(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+cv.addEventListener("pointerdown", (e) => {
+  if (!geom) return;
+  const p = pointerPos(e);
+  let best = -1, bd = Infinity;
+  state.ys.forEach((v, i) => { const d = Math.abs(geom.X(i) - p.x); if (d < bd) { bd = d; best = i; } });
+  const gap = Math.abs(geom.X(1) - geom.X(0));
+  if (best < 0 || bd > 0.6 * gap) return;
+  state.sel = best;
+  // grab offset: the point keeps its distance to the finger instead of jumping under it
+  state.drag = { i: best, off: p.y - geom.Y(state.ys[best]) };
+  cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true });
+  e.preventDefault();
+});
+cv.addEventListener("pointermove", (e) => {
+  if (!state.drag) return;
+  const { i, off } = state.drag;
+  const v = Math.round(geom.invY(pointerPos(e).y - off));
+  // Clamp only once the pointer asks for another value: a node at 15 does not jump on grab.
+  if (v === state.ys[i]) return;
+  // the pointer is captured, so dragging past the canvas edge keeps going up to ±DRAG_MAX
+  const nv = clampDrag(v);
+  if (nv !== state.ys[i]) { state.ys[i] = nv; render(); }
+});
+function endDrag() { if (state.drag) { state.drag = null; fitRange(); render(); } }
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+cv.addEventListener("keydown", (e) => {
+  const n = state.ys.length;
+  if (e.key === "ArrowLeft") state.sel = (state.sel + n - 1) % n;
+  else if (e.key === "ArrowRight") state.sel = (state.sel + 1) % n;
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    const d = e.key === "ArrowUp" ? 1 : -1, v = state.ys[state.sel] + d;
+    if (Math.abs(v) <= DRAG_MAX || Math.abs(v) < Math.abs(state.ys[state.sel])) state.ys[state.sel] = v;
+  }
+  else return;
+  e.preventDefault(); fitRange(); render();
+});
+cv.addEventListener("focus", draw);
+cv.addEventListener("blur", draw);
+window.addEventListener("resize", render);
+
+// ---- start-up (URL params) ---------------------------------------------------------------
+
+const p0 = PRESETS.find((p) => p.id === params.get("p"));
+if (p0) state.ys = p0.y.slice();
+state.trap = params.get("mode") === "trap";
+state.ref = params.get("ref") === "1";
+if (state.trap && params.has("c")) { const c = parseFloat(params.get("c")); if (Number.isFinite(c)) state.c = Math.max(-1, Math.min(1, c)); }
+fitRange();
+render();
+
+// Hooks for the headless check.
+window.demo = { evalCurve, state: () => ({ ys: state.ys.slice(), c: state.c }), geom: () => geom, setC: (c) => { state.c = c; render(); },
+  // headless check only: sets arbitrary data to test layout and arithmetic; no UI path uses it
+  setYs: (ys) => setPoints(ys.slice()) };
+</script>
+</body>
+</html>
