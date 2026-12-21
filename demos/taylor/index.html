@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Где многочлен Тейлора врёт</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --func:#374151; --good:#16a34a; --bad:#dc2626; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 3em; font-variant-numeric: tabular-nums; }
+  select, input[type=range] { width: 100%; font: inherit; }
+  .row { display:flex; align-items:center; gap: 10px; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; cursor: pointer; min-width: 6.2em; }
+  button.off { background: #fff; color: var(--accent); }
+  .canvas-box { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 420px; margin-top: 10px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  .mini-box { position: relative; width: 100%; height: 96px; margin-top: 8px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  canvas { display:block; width: 100%; height: 100%; }
+  #cv { touch-action: pan-y; cursor: crosshair; }
+  .legend { margin-top: 6px; font-size: 13px; }
+  .legend span { display:inline-block; margin-right: 12px; white-space: nowrap; }
+  .sw { display:inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  .sw.band { height: 10px; background: rgba(22, 163, 74, 0.25); }
+  .read { margin-top: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .read p { margin: 2px 0; }
+  .read b { font-weight: 600; }
+  #line1 { font-size: 16px; }
+  #line1, #line2 { white-space: nowrap; overflow: hidden; }
+  #coef { min-height: 2.9em; }
+  #probe { min-height: 1.45em; }
+  #hint { min-height: 2.9em; color: var(--accent); }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 6px; min-height: 4.4em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Где многочлен Тейлора врёт</h1>
+  <div class="controls">
+    <label>Функция f <select id="fn"></select></label>
+    <label>Степень n: <b id="nv"></b>
+      <span class="row"><input id="n" type="range" min="0" max="40" step="1" value="3"><button id="play" class="off" type="button">▶ Пуск</button></span>
+    </label>
+    <label>Центр a: <b id="av"></b><input id="a" type="range" min="-3" max="3" step="0.1" value="0"></label>
+  </div>
+  <div class="canvas-box"><canvas id="cv"></canvas></div>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--func)"></i>f</span>
+    <span><i class="sw" style="background:var(--accent)"></i>Tₙ</span>
+    <span><i class="sw band"></i>|f − Tₙ| &lt; ε = 0,1</span>
+    <span><i class="sw" style="background:var(--good); height:6px"></i>хороший участок</span>
+  </div>
+  <div class="mini-box"><canvas id="mc"></canvas></div>
+  <div class="legend">Радиус r хорошего участка для каждого n (синяя точка — текущее n)</div>
+  <div class="read">
+    <p id="line1"></p>
+    <p id="line2"></p>
+    <p id="coef"></p>
+    <p id="probe"></p>
+    <p id="hint"></p>
+  </div>
+  <div class="caption" id="cap"></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+const EPS = 0.1;            // the "good enough" threshold; fixed so that r(n) curves are comparable between functions
+const NMAX = 40;
+const STEP = 0.005;         // grid step for the good radius; the readout is exact to this step
+const RCAP = 30;            // the search for r stops here; beyond it the readout says "больше 30"
+const SERIES = params.get("ctx") === "series";
+
+// Taylor coefficients c_k of every function around a, k = 0..NMAX, all in closed form (no numerical differentiation).
+//
+// 1/(1+x²) around a. Put x = a + t. The identity (1+x²)·f = 1 reads
+//   ((1+a²) + 2a·t + t²) · Σ c_k t^k = 1,
+// so (1+a²)·c_k + 2a·c_{k-1} + c_{k-2} = [k = 0]. This is a three-term recurrence with c_0 = 1/(1+a²).
+// It is stable: the characteristic roots are (−a ± i)/(1+a²), both of modulus 1/√(1+a²), so neither
+// mode dominates and rounding errors do not grow (checked against Im((−1)^k/(a−i)^{k+1}) at n = 40).
+// The same coefficients follow from 1/(1+x²) = Im 1/(x−i); the distance from a to the pole i is √(1+a²).
+function ratCoefs(a) {
+  const d = 1 + a * a, c = [1 / d];
+  c.push(-2 * a * c[0] / d);
+  for (let k = 2; k <= NMAX; k++) c.push(-(2 * a * c[k - 1] + c[k - 2]) / d);
+  return c;
+}
+
+const FUNCS = {
+  sin: {
+    name: "sin x", f: Math.sin, a: [-6, 6], x: [-10, 10], y: [-3, 3], rMax: 16,
+    coefs(a) {
+      const s = Math.sin(a), co = Math.cos(a), d = [s, co, -s, -co], c = []; let fact = 1;
+      for (let k = 0; k <= NMAX; k++) { if (k > 0) fact *= k; c.push(d[k % 4] / fact); }
+      return c;
+    },
+    note: "Производные синуса идут по кругу sin, cos, −sin, −cos, поэтому в многочлене по очереди пропадают чётные или нечётные степени.",
+  },
+  exp: {
+    name: "eˣ", f: Math.exp, a: [-3, 3], x: [-5, 5], y: [-2, 10], rMax: 16,
+    coefs(a) { const e = Math.exp(a), c = []; let fact = 1; for (let k = 0; k <= NMAX; k++) { if (k > 0) fact *= k; c.push(e / fact); } return c; },
+    note: "Все производные eˣ равны eˣ, поэтому cₖ = eᵃ / k!.",
+  },
+  ln: {
+    name: "ln(1 + x)", f: (x) => (x > -1 ? Math.log1p(x) : NaN), a: [-0.9, 3], x: [-1.2, 4.8], y: [-3, 3], rMax: 5,
+    stall: (a) => 1 + a, stallText: (a) => `расстояние от a до особой точки −1: 1 + a = ${num(1 + a)}`,
+    coefs(a) {
+      // k-th derivative is (−1)^{k−1}(k−1)!/(1+a)^k, so c_k = (−1)^{k−1} / (k (1+a)^k).
+      const q = 1 / (1 + a), c = [Math.log1p(a)]; let p = 1;
+      for (let k = 1; k <= NMAX; k++) { p *= q; c.push((k % 2 ? 1 : -1) * p / k); }
+      return c;
+    },
+    note: "Слева у функции стена: при x → −1 значение уходит в −∞, и никакой многочлен этого не повторит.",
+  },
+  rat: {
+    name: "1/(1 + x²)", f: (x) => 1 / (1 + x * x), a: [-3, 3], x: [-4, 4], y: [-1.5, 2], rMax: 3.5,
+    stall: (a) => Math.sqrt(1 + a * a), stallText: (a) => `расстояние от a до ±i: √(1 + a²) = ${num(Math.sqrt(1 + a * a))}`,
+    coefs: ratCoefs,
+    note: "Функция гладкая на всей прямой и нигде не обрывается. Подвигайте центр a и посмотрите, как меняется r.",
+  },
+  atan: {
+    name: "arctg x", f: Math.atan, a: [-3, 3], x: [-4, 4], y: [-2.5, 2.5], rMax: 3.5,
+    stall: (a) => Math.sqrt(1 + a * a), stallText: (a) => `расстояние от a до ±i: √(1 + a²) = ${num(Math.sqrt(1 + a * a))}`,
+    coefs(a) {
+      // arctg' = 1/(1+x²), so c_k = g_{k−1}/k, where g are the coefficients of 1/(1+x²) around the same a.
+      const g = ratCoefs(a), c = [Math.atan(a)];
+      for (let k = 1; k <= NMAX; k++) c.push(g[k - 1] / k);
+      return c;
+    },
+    note: "Производная арктангенса — 1/(1 + x²), поэтому сравните с предыдущей функцией.",
+  },
+  geo: {
+    name: "1/(1 − x)", f: (x) => 1 / (1 - x), a: [-2, 0.9], x: [-3, 3], y: [-4, 6], rMax: 3.5,
+    stall: (a) => Math.abs(1 - a), stallText: (a) => `расстояние от a до особой точки 1: ${num(Math.abs(1 - a))}`,
+    coefs(a) { const q = 1 / (1 - a), c = []; let p = q; for (let k = 0; k <= NMAX; k++) { c.push(p); p *= q; } return c; },
+    note: "Геометрическая прогрессия: около a знаменатель равен (x − a)/(1 − a). Центр a = 1 запрещён: там полюс.",
+  },
+  flat: {
+    name: "e^(−1/x²), f(0) = 0", f: (x) => (x === 0 ? 0 : Math.exp(-1 / (x * x))), a: [0, 0], x: [-3, 3], y: [-0.2, 1.2], rMax: 1,
+    coefs() { return new Array(NMAX + 1).fill(0); },
+    note: "Центр здесь только a = 0: вне нуля производные превращаются в громоздкие дроби с e^(−1/x²), а в нуле все они равны 0.",
+  },
+};
+// Order in the selector; lessons select a function by ?f=<key>.
+const ORDER = ["sin", "exp", "ln", "rat", "atan", "geo", "flat"];
+
+function num(x, digits = 2, fixed = false) {
+  if (!Number.isFinite(x)) return "—";
+  const s = fixed ? x.toFixed(digits) : x.toFixed(digits).replace(/\.?0+$/, "");
+  return (s === "-0" ? "0" : s).replace(".", ",").replace("-", "−");
+}
+function numSig(x) { // coefficients: 4 decimals, tiny values are rounding noise from the recurrence
+  if (Math.abs(x) < 1e-12) return "0";
+  if (Math.abs(x) >= 1e5 || Math.abs(x) < 1e-4) return x.toExponential(2).replace(".", ",").replace("-", "−");
+  return num(x, 4);
+}
+
+const state = { fn: "rat", n: 3, a: 0, probe: 0.5, radii: null, coefs: null, playing: false };
+let timer = null;
+
+function horner(c, n, t) { let s = 0; for (let k = n; k >= 0; k--) s = s * t + c[k]; return s; }
+
+// r(n) for every n at once: walk d = STEP, 2·STEP, … outward from a, keep running partial sums of T_k at a ± d
+// for all k, and remember the first d where some T_k misses f by ≥ ε on either side. The symmetric good radius of
+// T_n is the last grid step before that. Points outside the domain of f count as bad.
+function computeRadii(F, a, c) {
+  const first = new Array(NMAX + 1).fill(0); let open = NMAX + 1;
+  const J = Math.round(RCAP / STEP);
+  for (let j = 1; j <= J && open > 0; j++) {
+    for (const sg of [1, -1]) {
+      const t = sg * j * STEP, fx = F.f(a + t); let s = 0, pw = 1;
+      for (let k = 0; k <= NMAX; k++) {
+        s += c[k] * pw; pw *= t;
+        if (first[k] === 0 && !(Math.abs(fx - s) < EPS)) { first[k] = j; open--; }
+      }
+    }
+  }
+  return first.map((j) => (j === 0 ? Infinity : (j - 1) * STEP));
+}
+
+function recompute() {
+  const F = FUNCS[state.fn];
+  state.coefs = F.coefs(state.a);
+  state.radii = computeRadii(F, state.a, state.coefs);
+}
+
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+function niceStep(span) {
+  const raw = span / 6, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const k of [1, 2, 2.5, 5, 10]) if (raw <= k * mag) return k * mag;
+  return 10 * mag;
+}
+
+function draw() {
+  const F = FUNCS[state.fn], { n, a } = state, c = state.coefs;
+  const { g, w, h } = setupCanvas($("cv"));
+  const [x0, x1] = F.x, [y0, y1] = F.y, pad = 4;
+  const X = (x) => (x - x0) / (x1 - x0) * w, Y = (y) => h - pad - (y - y0) / (y1 - y0) * (h - 2 * pad);
+  const xAt = (px) => x0 + px / w * (x1 - x0);
+  g.clearRect(0, 0, w, h);
+
+  // grid and axes; the view window is fixed per function so polynomials visibly leave the picture
+  g.font = "11px system-ui, sans-serif"; g.fillStyle = "#6b7280";
+  const gx = niceStep(x1 - x0), gy = niceStep(y1 - y0);
+  g.strokeStyle = "#eef0f4"; g.lineWidth = 1;
+  for (let t = Math.ceil(x0 / gx) * gx; t <= x1 + 1e-9; t += gx) { g.beginPath(); g.moveTo(X(t), 0); g.lineTo(X(t), h); g.stroke(); }
+  for (let t = Math.ceil(y0 / gy) * gy; t <= y1 + 1e-9; t += gy) { g.beginPath(); g.moveTo(0, Y(t)); g.lineTo(w, Y(t)); g.stroke(); }
+  g.strokeStyle = "#9ca3af";
+  if (y0 < 0 && y1 > 0) { g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(w, Y(0)); g.stroke(); }
+  if (x0 < 0 && x1 > 0) { g.beginPath(); g.moveTo(X(0), 0); g.lineTo(X(0), h); g.stroke(); }
+  for (let t = Math.ceil(x0 / gx) * gx; t <= x1 + 1e-9; t += gx) if (Math.abs(t) > 1e-9) g.fillText(num(t, 1), X(t) + 2, Math.min(h - 14, Math.max(12, Y(0) + 12)));
+
+  // per-pixel samples
+  const W = Math.ceil(w), xs = [], fv = [], tv = [];
+  for (let i = 0; i <= W; i++) { const x = xAt(i); xs.push(x); fv.push(F.f(x)); tv.push(horner(c, n, x - a)); }
+
+  // shading where |f − Tn| < ε
+  g.fillStyle = "rgba(22, 163, 74, 0.18)";
+  for (let i = 0; i < W; i++) if (Math.abs(fv[i] - tv[i]) < EPS) g.fillRect(i, 0, 1.5, h);
+
+  g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip();
+  const span = y1 - y0, clampY = (v) => Math.max(-1e6, Math.min(1e6, v));
+  const path = (vals, color, lw, breakAtPoles) => {
+    g.strokeStyle = color; g.lineWidth = lw; g.beginPath(); let pen = false;
+    for (let i = 0; i <= W; i++) {
+      const v = vals[i];
+      if (!Number.isFinite(v)) { pen = false; continue; }
+      // a pole of f: the curve leaves the window on one side and returns on the other, do not join them
+      if (breakAtPoles && i > 0 && Number.isFinite(vals[i - 1]) && Math.abs(v - vals[i - 1]) > 3 * span && Math.sign(v) !== Math.sign(vals[i - 1])) pen = false;
+      if (pen) g.lineTo(i, Y(clampY(v))); else g.moveTo(i, Y(clampY(v)));
+      pen = true;
+    }
+    g.stroke();
+  };
+  path(fv, "#374151", 2.6, true);
+  path(tv, "#2563eb", 2.2, false);
+
+  // the symmetric good interval [a − r, a + r] as a bar at the bottom, and the centre a
+  const r = state.radii[n], lo = Math.max(x0, a - r), hi = Math.min(x1, a + r);
+  g.fillStyle = "#16a34a"; g.fillRect(X(lo), h - 6, Math.max(2, X(hi) - X(lo)), 6);
+  g.setLineDash([4, 4]); g.strokeStyle = "rgba(22, 163, 74, 0.9)"; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(X(a), 0); g.lineTo(X(a), h); g.stroke(); g.setLineDash([]);
+
+  // the probe point x: f and Tn at the same abscissa
+  const px = state.probe;
+  g.strokeStyle = "rgba(55, 65, 81, 0.35)"; g.lineWidth = 1; g.beginPath(); g.moveTo(X(px), 0); g.lineTo(X(px), h); g.stroke();
+  const pf = F.f(px), pt = horner(c, n, px - a);
+  const dot = (v, color) => { if (Number.isFinite(v)) { g.fillStyle = color; g.beginPath(); g.arc(X(px), Y(clampY(v)), 4.5, 0, 2 * Math.PI); g.fill(); } };
+  dot(pf, "#374151"); dot(pt, "#2563eb");
+  g.restore();
+}
+
+function drawMini() {
+  const F = FUNCS[state.fn], { g, w, h } = setupCanvas($("mc")), R = F.rMax;
+  const L = 30, B = 16, T = 8, Rr = 8;
+  const X = (k) => L + k / NMAX * (w - L - Rr), Y = (v) => h - B - Math.min(v, R) / R * (h - B - T);
+  g.clearRect(0, 0, w, h);
+  g.font = "11px system-ui, sans-serif"; g.fillStyle = "#6b7280"; g.strokeStyle = "#e5e7eb"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - Rr, Y(0)); g.moveTo(L, T); g.lineTo(L, Y(0)); g.stroke();
+  g.textAlign = "right"; g.fillText("0", L - 4, Y(0) + 4); g.fillText(num(R, 1), L - 4, T + 8);
+  g.textAlign = "center";
+  for (const k of [0, 10, 20, 30, 40]) g.fillText(String(k), X(k), h - 3);
+  g.textAlign = "left";
+  if (SERIES && F.stall) { // where the radius is bound to stop, only in the series lesson
+    const s = F.stall(state.a);
+    g.strokeStyle = "rgba(220, 38, 38, 0.8)"; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(L, Y(s)); g.lineTo(w - Rr, Y(s)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#dc2626"; g.fillText("расстояние до особой точки", L + 6, Math.max(T + 10, Y(s) - 4));
+  }
+  g.strokeStyle = "#2563eb"; g.lineWidth = 1.6; g.beginPath();
+  state.radii.forEach((v, k) => (k ? g.lineTo(X(k), Y(v)) : g.moveTo(X(k), Y(v)))); g.stroke();
+  g.fillStyle = "rgba(37, 99, 235, 0.5)";
+  state.radii.forEach((v, k) => { g.beginPath(); g.arc(X(k), Y(v), 2, 0, 2 * Math.PI); g.fill(); });
+  g.fillStyle = "#2563eb"; g.beginPath(); g.arc(X(state.n), Y(state.radii[state.n]), 5, 0, 2 * Math.PI); g.fill();
+}
+
+function readouts() {
+  const F = FUNCS[state.fn], { n, a, probe } = state, c = state.coefs, r = state.radii[n];
+  $("nv").textContent = n; $("av").textContent = num(a, 1);
+  const rTxt = Number.isFinite(r) ? num(r) : `больше ${RCAP}`;
+  $("line1").innerHTML = `n = <b>${n}</b> · радиус r = <b id="rv">${rTxt}</b>`;
+  $("line1").dataset.r = Number.isFinite(r) ? String(r) : "inf";
+  $("line2").textContent = Number.isFinite(r) ? `хороший участок: [${num(a - r)}; ${num(a + r)}]` : `хороший участок: весь [${num(a - RCAP)}; ${num(a + RCAP)}] и дальше`;
+  const shown = Math.min(n, 6), parts = [];
+  for (let k = 0; k <= shown; k++) parts.push(`c${"₀₁₂₃₄₅₆"[k]} = ${numSig(c[k])}`);
+  $("coef").textContent = `Tₙ(x) = Σ cₖ (x − a)ᵏ: ${parts.join("; ")}${n > shown ? "; …" : ""}`;
+  $("coef").dataset.c = JSON.stringify(c.slice(0, n + 1));
+  const pf = F.f(probe), pt = horner(c, n, probe - a);
+  $("probe").textContent = `x = ${num(probe)}: f = ${fmt5(pf)}; Tₙ = ${fmt5(pt)}; |f − Tₙ| = ${fmt5(Math.abs(pf - pt))}`;
+  $("probe").dataset.f = String(pf); $("probe").dataset.t = String(pt);
+  $("hint").textContent = SERIES && F.stall ? F.stallText(a) : "";
+  $("cap").textContent = F.note;
+}
+function fmt5(v) {
+  if (!Number.isFinite(v)) return "—";
+  if (Math.abs(v) >= 1e5) return v.toExponential(2).replace(".", ",").replace("-", "−");
+  return num(v, 5, true);
+}
+
+function render() { readouts(); draw(); drawMini(); }
+
+function setFunction(key, keepA) {
+  const F = FUNCS[key]; state.fn = key;
+  const sl = $("a"); sl.min = F.a[0]; sl.max = F.a[1];
+  if (!keepA) state.a = Math.min(F.a[1], Math.max(F.a[0], state.a));
+  sl.value = state.a; sl.disabled = F.a[0] === F.a[1];
+  recompute();
+}
+
+function stop() { state.playing = false; clearInterval(timer); $("play").textContent = "▶ Пуск"; $("play").className = "off"; }
+function start() {
+  if (state.n >= NMAX) { state.n = 0; $("n").value = 0; }
+  state.playing = true; $("play").textContent = "❚❚ Пауза"; $("play").className = "";
+  timer = setInterval(() => {
+    if (state.n >= NMAX) { stop(); return; }
+    state.n++; $("n").value = state.n; render();
+    if (state.n >= NMAX) stop();
+  }, 350);
+  render();
+}
+
+// ---- wiring ----
+for (const k of ORDER) { const o = document.createElement("option"); o.value = k; o.textContent = FUNCS[k].name; $("fn").appendChild(o); }
+// URL: ?f=<key>&n=<0..40>&a=<centre>&x=<probe>&ctx=series; unknown values are ignored.
+const f0 = params.get("f");
+if (f0 && Object.prototype.hasOwnProperty.call(FUNCS, f0)) state.fn = f0;
+const n0 = parseInt(params.get("n"), 10); if (Number.isInteger(n0)) state.n = Math.min(NMAX, Math.max(0, n0));
+const a0 = parseFloat(params.get("a")); if (Number.isFinite(a0)) state.a = a0;
+const x0p = parseFloat(params.get("x")); if (Number.isFinite(x0p)) state.probe = x0p;
+$("fn").value = state.fn; $("n").value = state.n;
+setFunction(state.fn, false);
+if (state.fn === "flat") state.a = 0;
+
+$("fn").addEventListener("change", () => { stop(); setFunction($("fn").value, false); state.probe = Math.min(FUNCS[state.fn].x[1], Math.max(FUNCS[state.fn].x[0], state.probe)); render(); });
+$("n").addEventListener("input", () => { stop(); state.n = parseInt($("n").value, 10); render(); });
+$("a").addEventListener("input", () => { state.a = parseFloat($("a").value); recompute(); render(); });
+$("play").addEventListener("click", () => (state.playing ? stop() : start()));
+
+// drag on the picture moves the probe point
+const cv = $("cv"); let dragging = false;
+function moveProbe(e) {
+  const F = FUNCS[state.fn], r = cv.getBoundingClientRect();
+  state.probe = F.x[0] + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (F.x[1] - F.x[0]);
+  render();
+}
+cv.addEventListener("pointerdown", (e) => { dragging = true; cv.setPointerCapture(e.pointerId); moveProbe(e); });
+cv.addEventListener("pointermove", (e) => { if (dragging) moveProbe(e); });
+cv.addEventListener("pointerup", () => { dragging = false; });
+cv.addEventListener("pointercancel", () => { dragging = false; });
+window.addEventListener("resize", render);
+
+render();
+</script>
+</body>
+</html>
