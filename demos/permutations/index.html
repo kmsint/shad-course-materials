@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шляпы: случайная перестановка</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --hit:#16a34a; --hit-bg:#dcfce7; --bad:#dc2626; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 3.2em; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; }
+  input[type=number] { font: inherit; width: 5em; padding: 3px 6px; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  button { font: inherit; padding: 8px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  .count { color: var(--muted); font-size: 14px; margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+  .pic { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px; min-height: 96px; font-variant-numeric: tabular-nums; }
+  .pic .msg { color: var(--muted); font-size: 14px; }
+  .row { display: grid; gap: 3px; margin-top: 3px; }
+  .row .lab { font-size: 12px; color: var(--muted); grid-column: 1 / -1; margin-top: 4px; }
+  .cell { text-align: center; padding: 6px 0; border-radius: 6px; background: var(--panel); font-size: 14px; }
+  .cell.fixed { background: var(--hit-bg); color: var(--hit); font-weight: 700; }
+  .cell.pick { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .canvas-box { position: relative; width: 100%; height: 190px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; margin-top: 10px; }
+  canvas { display:block; width: 100%; height: 100%; }
+  .legend span { display:inline-block; margin-right: 14px; font-size: 13px; color: var(--muted); }
+  .sw { display:inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 4px; border-radius: 2px; }
+  table { border-collapse: collapse; margin-top: 10px; width: 100%; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; vertical-align: bottom; }
+  td.num, th.num { text-align: right; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 5.8em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title"></h1>
+  <div class="controls">
+    <label>Число <span id="whoPl"></span> n: <b id="nv"></b><input id="n" type="range" min="0" max="13" step="1" value="3"></label>
+    <div id="pairBox" hidden>
+      <label>Первый (номер i): <input id="pi" type="number" min="1" value="1"></label>
+      <label style="margin-top:6px">Второй (номер j): <input id="pj" type="number" min="1" value="2"></label>
+    </div>
+  </div>
+  <div class="buttons">
+    <button id="b1" class="primary">перемешать 1 раз</button>
+    <button id="b1k">перемешать 1000 раз</button>
+    <button id="b10k">перемешать 10 000 раз</button>
+    <button id="reset">сбросить</button>
+  </div>
+  <p class="count">Перемешиваний: <b id="total">0</b></p>
+  <div class="pic" id="pic"></div>
+
+  <div id="histBox">
+    <div class="canvas-box"><canvas id="hc"></canvas></div>
+    <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>доля перемешиваний с k совпадениями</span><span><label style="display:inline"><input id="poisson" type="checkbox"> эталон e<sup>−1</sup>/k!</label></span></div>
+  </div>
+
+  <table id="tbl"></table>
+  <div class="caption" id="cap"></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const MODES = ["full", "mean", "derange", "pair"];
+const mode = MODES.includes(q.get("mode")) ? q.get("mode") : "full";
+
+// Pair mode is about visible gaps (1/6 against 1/9), so n stays small there.
+const STEPS_ALL = [2, 3, 4, 5, 6, 8, 10, 12, 20, 50, 100, 200, 500, 1000];
+const STEPS = mode === "pair" ? [2, 3, 4, 5, 6, 8, 10] : STEPS_ALL;
+const PIC_MAX = 12;       // above this a row of cells no longer fits a 343 px iframe
+const HIST_BINS = 9;      // k = 0..7 and "8 и больше"
+const MORE = HIST_BINS - 1;
+
+// Letters and envelopes in the inclusion-exclusion lesson, people and hats elsewhere.
+const WORDS = mode === "derange"
+  ? { pl: "писем", who: "Письмо", what: "конверт", whoLow: "письмо" }
+  : { pl: "людей", who: "Человек", what: "шляпа", whoLow: "человек" };
+
+const fmt = (x, k = 3) => Number.isFinite(x) ? x.toFixed(k).replace(".", ",") : "—";
+const pct = (x) => (100 * x).toFixed(x < 0.1 ? 1 : 0).replace(".", ",") + "%";
+
+/* ---------- state ---------- */
+let n, ci = 0, cj = 1;           // n, and the chosen pair as 0-based indices
+let perm = null;                 // current permutation, perm[p] = hat of person p
+let last = null;                 // last single shuffle (copy, for the picture)
+let S;                           // accumulated statistics
+function resetStats() {
+  S = { total: 0, sumK: 0, sumK2: 0, hist: new Array(HIST_BINS).fill(0), derange: 0, hi: 0, hj: 0, hij: 0 };
+  last = null;
+  perm = Int32Array.from({ length: n }, (_, i) => i);
+}
+
+/* ---------- shuffling ---------- */
+// Fisher–Yates: every one of the n! permutations is equally likely. Sorting by a random
+// comparator would NOT be uniform, and the whole demo is about the exact probabilities.
+// The array is reused between shuffles: FY gives a uniform result from any starting order.
+function shuffleOnce() {
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = perm[i]; perm[i] = perm[j]; perm[j] = t;
+  }
+  let k = 0;
+  for (let i = 0; i < n; i++) if (perm[i] === i) k++;
+  S.total++; S.sumK += k; S.sumK2 += k * k;
+  S.hist[Math.min(k, MORE)]++;
+  if (k === 0) S.derange++;
+  if (mode === "pair") {
+    const a = perm[ci] === ci, b = perm[cj] === cj;
+    if (a) S.hi++;
+    if (a && b) S.hij++;
+    if (b) S.hj++;
+  }
+  return k;
+}
+function run(times) {
+  let k = 0;
+  for (let t = 0; t < times; t++) k = shuffleOnce();
+  last = { perm: Int32Array.from(perm), k };
+  render();
+}
+
+/* ---------- exact values ---------- */
+// D_n / n! = sum_{k=0..n} (-1)^k / k!. Each term is the previous one times -1/k, so there is
+// no factorial overflow and the sum is accurate for n = 1000 (it tends to 1/e).
+function derangementShare(m) {
+  let term = 1, s = 1;
+  for (let k = 1; k <= m; k++) { term = -term / k; s += term; }
+  return s;
+}
+
+/* ---------- drawing ---------- */
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+function drawHist() {
+  const { g, w, h } = setupCanvas($("hc"));
+  const pad = { l: 8, r: 8, t: 16, b: 22 };
+  const freq = S.hist.map((c) => (S.total ? c / S.total : 0));
+  const pois = []; let acc = 0;
+  for (let k = 0; k < MORE; k++) { const p = Math.exp(-1) / [1,1,2,6,24,120,720,5040][k]; pois.push(p); acc += p; }
+  pois.push(1 - acc);
+  const showP = $("poisson").checked;
+  const ymax = Math.max(0.6, ...freq, ...(showP ? pois : []));
+  const slot = (w - pad.l - pad.r) / HIST_BINS, bw = slot * 0.62;
+  const Y = (v) => pad.t + (h - pad.t - pad.b) * (1 - v / ymax);
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = "#e5e7eb"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(pad.l, Y(0)); g.lineTo(w - pad.r, Y(0)); g.stroke();
+  g.textAlign = "center"; g.font = "12px system-ui";
+  for (let k = 0; k < HIST_BINS; k++) {
+    const cx = pad.l + slot * (k + 0.5);
+    g.fillStyle = "#2563eb";
+    if (freq[k] > 0) g.fillRect(cx - bw / 2, Y(freq[k]), bw, Y(0) - Y(freq[k]));
+    if (showP) { g.strokeStyle = "#dc2626"; g.lineWidth = 2; g.strokeRect(cx - bw / 2 - 1, Y(pois[k]), bw + 2, Y(0) - Y(pois[k])); }
+    g.fillStyle = "#6b7280"; g.fillText(k === MORE ? "8+" : String(k), cx, h - 6);
+    if (freq[k] > 0) { g.fillStyle = "#1f2430"; g.font = "11px system-ui"; g.fillText(pct(freq[k]), cx, Y(freq[k]) - 3); g.font = "12px system-ui"; }
+  }
+}
+function renderPic() {
+  const box = $("pic");
+  if (!last) { box.innerHTML = `<div class="msg">Нажмите «перемешать 1 раз»: ${mode === "derange" ? "письма разложатся по конвертам" : "шляпы раздадутся"} случайно.</div>`; return; }
+  if (n > PIC_MAX) {
+    box.innerHTML = `<div class="msg">Последняя раздача: совпадений: <b>${last.k}</b> из ${n}. Для n ≤ ${PIC_MAX} здесь рисуются сами ${mode === "derange" ? "письма и конверты" : "люди и шляпы"}.</div>`;
+    return;
+  }
+  const cols = `grid-template-columns: repeat(${n}, minmax(0, 1fr))`;
+  let top = "", bot = "";
+  for (let p = 0; p < n; p++) {
+    const fixed = last.perm[p] === p;
+    const pick = mode === "pair" && (p === ci || p === cj) ? " pick" : "";
+    top += `<div class="cell${pick}">${p + 1}</div>`;
+    bot += `<div class="cell${fixed ? " fixed" : ""}${pick}">${last.perm[p] + 1}</div>`;
+  }
+  const word = last.k === 0 ? "совпадений нет" : `совпадений: ${last.k}`;
+  box.innerHTML = `<div class="row" style="${cols}"><div class="lab">${WORDS.who} №</div>${top}<div class="lab">${WORDS.what} № (зелёным — свой)</div>${bot}</div><div class="msg" style="margin-top:6px">${word}</div>`;
+}
+function renderTable() {
+  const N = S.total;
+  const mean = N ? S.sumK / N : NaN;
+  const vr = N ? S.sumK2 / N - mean * mean : NaN;
+  const share = N ? S.derange / N : NaN;
+  const row = (a, b, c, d) => `<tr><td>${a}</td><td class="num">${b}</td><td class="num">${c}</td>${d === undefined ? "" : `<td class="num">${d}</td>`}</tr>`;
+  let html = "";
+  if (mode === "pair") {
+    const exactBoth = 1 / (n * (n - 1)), indep = 1 / (n * n);
+    const pBoth = N ? S.hij / N : NaN;
+    const pCond = S.hi ? S.hij / S.hi : NaN;
+    html = `<tr><th></th><th class="num">опыт</th><th class="num">на самом деле</th><th class="num">если бы независимы</th></tr>` +
+      row("P(и i, и j на месте)", `<span id="v-pair">${fmt(pBoth, 4)}</span>`, `<span id="x-pair">${fmt(exactBoth, 4)}</span>`, `<span id="i-pair">${fmt(indep, 4)}</span>`) +
+      row("P(j на месте | i на месте)", `<span id="v-cond">${fmt(pCond, 4)}</span>`, `<span id="x-cond">${fmt(1 / (n - 1), 4)}</span>`, `<span id="i-cond">${fmt(1 / n, 4)}</span>`) +
+      row("среднее числа совпадений", `<span id="v-mean">${fmt(mean)}</span>`, `<span id="x-mean">1</span>`, `<span id="i-mean">1</span>`) +
+      row("дисперсия числа совпадений", `<span id="v-var">${fmt(vr)}</span>`, `<span id="x-var">1</span>`, `<span id="i-var">${fmt(1 - 1 / n)}</span>`);
+  } else if (mode === "derange") {
+    html = `<tr><th></th><th class="num">опыт</th><th class="num">точно</th></tr>` +
+      row("доля раскладок без совпадений", `<span id="v-share">${fmt(share, 4)}</span>`, `<span id="x-share">${fmt(derangementShare(n), 4)}</span>`);
+  } else if (mode === "mean") {
+    html = `<tr><th></th><th class="num">опыт</th><th class="num">точно</th></tr>` +
+      row("среднее числа совпадений", `<span id="v-mean">${fmt(mean)}</span>`, `<span id="x-mean">1</span>`);
+  } else {
+    html = `<tr><th></th><th class="num">опыт</th><th class="num">точно</th></tr>` +
+      row("среднее числа совпадений", `<span id="v-mean">${fmt(mean)}</span>`, `<span id="x-mean">1</span>`) +
+      row("дисперсия числа совпадений", `<span id="v-var">${fmt(vr)}</span>`, `<span id="x-var">1</span>`) +
+      row("доля без совпадений D<sub>n</sub>/n!", `<span id="v-share">${fmt(share, 4)}</span>`, `<span id="x-share">${fmt(derangementShare(n), 4)}</span>`);
+  }
+  $("tbl").innerHTML = html;
+}
+function caption() {
+  const c = {
+    full: "«Совпадение» — человек, которому досталась его собственная шляпа. Точные значения: среднее и дисперсия равны 1 при любом n ≥ 2; доля раздач без совпадений D<sub>n</sub>/n! стремится к 1/e ≈ 0,3679.",
+    mean: "«Совпадение» — человек, которому досталась его собственная шляпа. Столбики показывают, как часто выпадало ровно k совпадений; среднее по всем раздачам считается из числа совпадений в каждой.",
+    derange: "Беспорядок — раскладка, в которой ни одно письмо не попало в свой конверт. Точная доля D<sub>n</sub>/n! считается по формуле включений-исключений; при больших n она почти не меняется и стремится к 1/e ≈ 0,3679.",
+    pair: "Выберите двух разных людей i и j. Если бы «i на месте» и «j на месте» не зависели друг от друга, вероятность обоих была бы 1/n²; на самом деле в таблице стоит 1/(n(n − 1)). Тот же сдвиг сидит в дисперсии: сумма n независимых дисперсий дала бы 1 − 1/n."
+  };
+  return c[mode];
+}
+function render() {
+  $("total").textContent = S.total.toLocaleString("ru-RU").replace(/ /g, " ");
+  $("nv").textContent = n;
+  renderPic(); renderTable();
+  if ($("histBox").hidden === false) drawHist();
+}
+
+/* ---------- controls ---------- */
+function stepIndex(v) {
+  let best = 0;
+  STEPS.forEach((s, i) => { if (Math.abs(Math.log(s / v)) < Math.abs(Math.log(STEPS[best] / v))) best = i; });
+  return best;
+}
+function pairFromInputs() {
+  let i = Math.max(1, Math.min(n, parseInt($("pi").value, 10) || 1));
+  let j = Math.max(1, Math.min(n, parseInt($("pj").value, 10) || 2));
+  if (i === j) j = i === n ? 1 : i + 1;
+  $("pi").value = i; $("pj").value = j; $("pi").max = n; $("pj").max = n;
+  ci = i - 1; cj = j - 1;
+}
+function setN() {
+  n = STEPS[+$("n").value];
+  if (mode === "pair") pairFromInputs();
+  resetStats(); render();
+}
+function init() {
+  $("title").textContent = { full: "Случайная раздача шляп", mean: "Случайная раздача шляп", derange: "Случайная раздача писем по конвертам", pair: "Совпадения у двух людей" }[mode];
+  $("whoPl").textContent = WORDS.pl;
+  $("n").max = STEPS.length - 1;
+  const want = parseInt(q.get("n"), 10);
+  $("n").value = stepIndex(Number.isFinite(want) ? want : (mode === "pair" ? 4 : 5));
+  $("histBox").hidden = !(mode === "full" || mode === "mean");
+  $("pairBox").hidden = mode !== "pair";
+  if (mode === "pair") {
+    $("pi").value = parseInt(q.get("i"), 10) || 1;
+    $("pj").value = parseInt(q.get("j"), 10) || 2;
+  }
+  $("cap").innerHTML = caption();
+  n = STEPS[+$("n").value];
+  if (mode === "pair") pairFromInputs();
+  resetStats(); render();
+}
+$("n").oninput = setN;
+$("pi").onchange = $("pj").onchange = () => { pairFromInputs(); resetStats(); render(); };
+$("b1").onclick = () => run(1);
+$("b1k").onclick = () => run(1000);
+$("b10k").onclick = () => run(10000);
+$("reset").onclick = () => { resetStats(); render(); };
+$("poisson").onchange = drawHist;
+window.addEventListener("resize", () => { if (!$("histBox").hidden) drawHist(); });
+init();
+</script>
+</body>
+</html>
