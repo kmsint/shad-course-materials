@@ -192,19 +192,6 @@ const SEQS = {
       const last = Math.max(le >= 2 ? le : 0, lo >= 1 ? lo : 0);
       return { finite: true, N: idx(last + 1) };
     } },
-  nn1: { name: "n/(n+1)", n0: 1, lim: 1, term: (n) => n / (n + 1),
-    esc: (n, A, E) => escRat(BigInt(n), BigInt(n + 1), A, E),
-    analyze(A, E) {
-      // Values n/(n+1) increase to 1 from below, so the upper border must be >= 1 and the lower one < 1.
-      if (A - E >= S) return { finite: false, escFrom: (m) => idx(m) };            // whole sequence below the corridor
-      if (A + E < S) {                                                             // tail rises above the corridor
-        if (A + E <= 0) return { finite: false, escFrom: (m) => idx(m) };
-        const k = Math.ceil((A + E) / (S - (A + E)));                              // n/(n+1) >= hi <=> n >= hi/(1−hi)
-        return { finite: false, escFrom: (m) => idx(Math.max(m, k)) };
-      }
-      const lo = A - E;                                                            // n/(n+1) > lo <=> n > lo/(1−lo)
-      return { finite: true, N: idx(lo < 0 ? 1 : Math.floor(lo / (S - lo)) + 1) };
-    } },
   sinn: { name: "sin n / n", n0: 1, lim: 0, term: (n) => Math.sin(n) / n,
     esc: (n, A, E) => Math.abs(Math.sin(n) / n - A / S) >= E / S,
     analyze(A, E) {
@@ -243,7 +230,7 @@ const SEQS = {
     esc: (n, A, E) => escRat(BigInt(n) * BigInt(n), 1n, A, E),
     analyze(A, E) { return { finite: false, escFrom: (m) => scanFrom((n) => SEQS.sq.esc(n, A, E), m) }; } },
 };
-const SEQ_ORDER = ["inv", "alt", "nn1", "sinn", "invln", "pm1", "sq"];
+const SEQ_ORDER = ["inv", "alt", "sinn", "invln", "pm1", "sq"];
 const MIN_H = { pm1: 1.4, sq: 10 };   // vertical half-range so that the ±1 jumps / the growth of n² stay visible
 const CHART_N = 5000;                 // N beyond this is "off the chart": the x-axis would hide the corridor's shape
 
