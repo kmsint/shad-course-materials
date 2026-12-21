@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Комплексная плоскость</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --green:#16a34a; --red:#dc2626; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 2.2em; font-variant-numeric: tabular-nums; }
+  select, input[type=range] { width: 100%; font: inherit; }
+  .check { display:flex; align-items:center; gap: 6px; }
+  .check input { width: auto; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  .plots { display:grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  @media (min-width: 700px) { .plots.two { grid-template-columns: 1fr 1fr; } }
+  .canvas-box { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 520px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  canvas { display:block; width: 100%; height: 100%; }
+  canvas.drag { touch-action: none; cursor: grab; }
+  .tbl { display:grid; grid-template-columns: 3.2em minmax(0, 1fr) minmax(0, 1fr); gap: 2px 8px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .tbl .h { color: var(--muted); }
+  .readout { margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 14px; }
+  .readout p { margin: 3px 0; min-height: 1.45em; }
+  .readout p.two { min-height: 2.9em; } /* may wrap to two lines on a phone; reserve both so the layout stays put */
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 4.4em; }
+  .cz { color: var(--accent); } .cw { color: var(--green); } .cp { color: var(--red); }
+  .hit { color: var(--red); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title"></h1>
+
+  <!-- pow controls -->
+  <div class="controls" id="powControls" hidden>
+    <label>Число степеней n = <b id="pnv"></b><input id="pn" type="range" min="1" max="30" step="1" value="8"></label>
+    <label class="check"><input id="unit" type="checkbox"> прижать z к единичной окружности (|z| = 1)</label>
+    <label>Угол z кратен 360°/k
+      <select id="kk"></select></label>
+  </div>
+
+  <!-- roots controls -->
+  <div class="controls" id="rootControls" hidden>
+    <label>Степень n = <b id="rnv"></b><input id="rn" type="range" min="2" max="12" step="1" value="5"></label>
+    <label class="check"><input id="sum" type="checkbox"> сложить векторы-корни «голова к хвосту»</label>
+  </div>
+  <div class="buttons" id="rootButtons" hidden>
+    <button id="play" class="primary">Обойти: w один раз по кругу</button>
+    <button id="reset">Сбросить обороты</button>
+  </div>
+
+  <div class="plots" id="plots">
+    <div class="canvas-box"><canvas id="cv" class="drag"></canvas></div>
+    <div class="canvas-box" id="cv2Box" hidden><canvas id="cv2"></canvas></div>
+  </div>
+
+  <div class="tbl" id="mulTbl" hidden>
+    <span class="h"></span><span class="h">модуль</span><span class="h">аргумент</span>
+    <span class="cz">z</span><span id="zm"></span><span id="za"></span>
+    <span class="cw">w</span><span id="wm"></span><span id="wa"></span>
+    <span class="cp">zw</span><span id="pm"></span><span id="pa"></span>
+  </div>
+  <div class="readout" id="out"></div>
+  <div class="caption" id="cap"></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const TAU = 2 * Math.PI, DEG = Math.PI / 180;
+const params = new URLSearchParams(location.search);
+
+// Russian number format: decimal comma, real minus, no trailing zeros, no "-0".
+function num(x, digits = 2) {
+  if (!Number.isFinite(x)) return "—";
+  if (Math.abs(x) >= 1e6) return x.toExponential(2).replace(".", ",").replace("-", "−");
+  const s = x.toFixed(digits).replace(/\.?0+$/, "");
+  return (s === "-0" || s === "" ? "0" : s).replace(".", ",").replace("-", "−");
+}
+function cnum(re, im, digits = 2) {
+  const r = num(re, digits), i = num(Math.abs(im), digits);
+  const sign = im < 0 && i !== "0" ? "−" : "+";
+  return `${r} ${sign} ${i}i`;
+}
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const cmul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+const wrapPi = (a) => a - TAU * Math.round(a / TAU);
+// Degrees in [0, 360); rounding first so that 359.99999999999994 shows as 0, not 360.
+function degOf(re, im) {
+  let d = Math.round(Math.atan2(im, re) / DEG * 1e7) / 1e7;
+  d = ((d % 360) + 360) % 360;
+  return d === 360 ? 0 : d;
+}
+const polar = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+
+// View with the origin at the centre and the unit length S px; R is the half-size in plane units.
+function frame(view, R, cx = 0, cy = 0) {
+  const { g, w, h } = view, S = (Math.min(w, h) / 2 - 4) / R;
+  const X = (x) => w / 2 + (x - cx) * S, Y = (y) => h / 2 - (y - cy) * S;
+  g.clearRect(0, 0, w, h);
+  return { g, w, h, S, X, Y, R, cx, cy, toPlane: (px, py) => [(px - w / 2) / S + cx, -(py - h / 2) / S + cy] };
+}
+function grid(f) {
+  const { g, w, h, X, Y, R } = f;
+  g.strokeStyle = "#eef0f4"; g.lineWidth = 1;
+  for (let t = -Math.floor(R); t <= R; t++) {
+    g.beginPath(); g.moveTo(X(t), 0); g.lineTo(X(t), h); g.stroke();
+    g.beginPath(); g.moveTo(0, Y(t)); g.lineTo(w, Y(t)); g.stroke();
+  }
+  g.strokeStyle = "#9ca3af"; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(w, Y(0)); g.stroke();
+  g.beginPath(); g.moveTo(X(0), 0); g.lineTo(X(0), h); g.stroke();
+  g.fillStyle = "#6b7280"; g.font = "12px system-ui, sans-serif";
+  g.fillText("Re", w - 20, Y(0) - 5); g.fillText("Im", X(0) + 5, 12);
+  g.fillText("1", X(1) - 3, Y(0) + 14);
+}
+function unitCircle(f, r = 1, dash = true, color = "rgba(107,114,128,0.55)") {
+  const { g, X, Y, S } = f;
+  g.strokeStyle = color; g.lineWidth = 1; g.setLineDash(dash ? [5, 4] : []);
+  g.beginPath(); g.arc(X(0), Y(0), r * S, 0, TAU); g.stroke(); g.setLineDash([]);
+}
+function arrow(f, v, color, width) {
+  const { g, X, Y } = f, x = X(v[0]), y = Y(v[1]), x0 = X(0), y0 = Y(0);
+  const len = Math.hypot(x - x0, y - y0), ang = Math.atan2(y - y0, x - x0), hl = Math.min(10, len / 2);
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = width;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x, y); g.stroke();
+  if (len < 3) return;
+  g.beginPath(); g.moveTo(x, y);
+  g.lineTo(x - hl * Math.cos(ang - 0.4), y - hl * Math.sin(ang - 0.4));
+  g.lineTo(x - hl * Math.cos(ang + 0.4), y - hl * Math.sin(ang + 0.4));
+  g.closePath(); g.fill();
+}
+// Arc around the origin from angle a0 to a1 (radians, counter-clockwise on screen) at pixel radius px.
+function arc(f, px, a0, a1, color, width, cx = f.X(0), cy = f.Y(0)) {
+  const { g } = f;
+  g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+  g.arc(cx, cy, px, -a0, -a1, a1 > a0); g.stroke();
+}
+function dot(g, x, y, r, fill, stroke) {
+  g.beginPath(); g.arc(x, y, r, 0, TAU);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 2; g.stroke(); }
+}
+function label(g, text, x, y, color, font = "13px system-ui, sans-serif") {
+  g.fillStyle = color; g.font = font; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, x, y);
+  g.textAlign = "start"; g.textBaseline = "alphabetic";
+}
+
+// ---------- drag plumbing: handles are re-registered by every draw ----------
+let handles = [], dragging = null, lastFrame = null;
+const cv = $("cv");
+function pointerPlane(e) {
+  const r = cv.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+cv.addEventListener("pointerdown", (e) => {
+  const [px, py] = pointerPlane(e);
+  let best = null, bd = 40;
+  for (const h of handles) { const d = Math.hypot(h.px - px, h.py - py); if (d < bd) { bd = d; best = h; } }
+  if (!best) return;
+  dragging = best; cv.setPointerCapture(e.pointerId); cv.style.cursor = "grabbing";
+  if (mode === "roots") { stopAnim(); anchor = state.roots.phi; }
+  e.preventDefault();
+});
+cv.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const [px, py] = pointerPlane(e);
+  dragging.move(lastFrame.toPlane(px, py));
+  render();
+});
+const endDrag = () => { dragging = null; cv.style.cursor = "grab"; };
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+
+// ---------- state ----------
+const mode = ["mul", "pow", "roots"].includes(params.get("mode")) ? params.get("mode") : "mul";
+const pf = (k, d) => (params.has(k) && Number.isFinite(parseFloat(params.get(k))) ? parseFloat(params.get(k)) : d);
+const state = {
+  // mul: polar (modulus, degrees)
+  mul: { z: [clamp(pf("zr", 1.5), 0.1, 1.9), pf("za", 40)], w: [clamp(pf("wr", 1.2), 0.1, 1.9), pf("wa", 100)] },
+  // pow: z in polar (modulus, radians); n points
+  pow: { r: clamp(pf("zr", 1.3), 0.05, 1.75), a: pf("za", 50) * DEG, n: clamp(Math.round(pf("n", 8)), 1, 30), unit: params.get("unit") === "1", k: Math.round(pf("k", 0)) },
+  // roots: w = (modulus, unwrapped argument phi in radians)
+  roots: { n: clamp(Math.round(pf("n", 5)), 2, 12), r: clamp(pf("wr", 1.5), 0.2, 2), phi: pf("wa", 40) * DEG, sum: params.get("sum") === "1" },
+};
+let anchor = state.roots.phi, anim = null;
+
+// ================= MUL =================
+const MUL_R = 3.9;
+function mulSnap(p) {
+  const r = clamp(Math.round(Math.hypot(p[0], p[1]) * 10) / 10, 0.1, 1.9);
+  let d = Math.round(Math.atan2(p[1], p[0]) / DEG); d = ((d % 360) + 360) % 360;
+  return [r, d];
+}
+function drawMul() {
+  const f = frame(setupCanvas(cv), MUL_R); lastFrame = f;
+  const { g, X, Y, S } = f, m = state.mul;
+  grid(f); unitCircle(f);
+  const z = polar(m.z[0], m.z[1] * DEG), w = polar(m.w[0], m.w[1] * DEG), p = cmul(z, w);
+  const al = m.z[1] * DEG, be = m.w[1] * DEG;
+  // Angle arcs: α and β each from the real axis; the stacked arc α, then β on top of it, ends on zw.
+  arc(f, 22, 0, al, "rgba(37,99,235,.9)", 3);
+  arc(f, 34, 0, be, "rgba(22,163,74,.9)", 3);
+  arc(f, 48, 0, al, "rgba(37,99,235,.9)", 4);
+  arc(f, 48, al, al + be, "rgba(22,163,74,.9)", 4);
+  // The ray of w copied to the tip of the α arc shows "rotate by β".
+  g.strokeStyle = "rgba(220,38,38,.35)"; g.lineWidth = 1; g.setLineDash([4, 4]);
+  g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(p[0]), Y(p[1])); g.stroke(); g.setLineDash([]);
+  arrow(f, z, "#2563eb", 2.4); arrow(f, w, "#16a34a", 2.4); arrow(f, p, "#dc2626", 2.8);
+  dot(g, X(p[0]), Y(p[1]), 6, "#dc2626");
+  label(g, "zw", X(p[0]) + 14, Y(p[1]) - 10, "#dc2626", "bold 14px system-ui, sans-serif");
+  for (const [v, name, col, key] of [[z, "z", "#2563eb", "z"], [w, "w", "#16a34a", "w"]]) {
+    dot(g, X(v[0]), Y(v[1]), 9, "#fff", col);
+    label(g, name, X(v[0]), Y(v[1]), col, "bold 13px system-ui, sans-serif");
+  }
+  handles = ["z", "w"].map((key) => {
+    const v = key === "z" ? z : w;
+    return { px: X(v[0]), py: Y(v[1]), move: (pl) => { m[key] = mulSnap(pl); } };
+  });
+  // readouts from the actual complex product, not from the rule being demonstrated
+  const rowz = [Math.hypot(z[0], z[1]), degOf(z[0], z[1])], roww = [Math.hypot(w[0], w[1]), degOf(w[0], w[1])], rowp = [Math.hypot(p[0], p[1]), degOf(p[0], p[1])];
+  $("zm").textContent = `|z| = ${num(rowz[0], 3)}`; $("za").textContent = `arg z = ${num(rowz[1], 1)}°`;
+  $("wm").textContent = `|w| = ${num(roww[0], 3)}`; $("wa").textContent = `arg w = ${num(roww[1], 1)}°`;
+  $("pm").textContent = `|zw| = ${num(rowp[0], 3)}`; $("pa").textContent = `arg zw = ${num(rowp[1], 1)}°`;
+  const sumDeg = rowz[1] + roww[1], wrapped = ((sumDeg % 360) + 360) % 360;
+  $("out").innerHTML =
+    `<p id="o1">|z|·|w| = ${num(rowz[0], 3)} · ${num(roww[0], 3)} = ${num(rowz[0] * roww[0], 3)}</p>` +
+    `<p id="o2" class="two">arg z + arg w = ${num(rowz[1], 1)}° + ${num(roww[1], 1)}° = ${num(sumDeg, 1)}°` +
+    `${sumDeg >= 360 - 1e-9 ? ` → ${num(wrapped, 1)}° (по модулю 360°)` : ""}</p>` +
+    `<p id="o3">zw = ${cnum(p[0], p[1])}</p>`;
+  $("cap").textContent = "Тяните z и w. Длина красной стрелки zw — произведение длин, а угол — сумма углов: сине-зелёная дуга складывается из дуг α и β. Если сумма дошла до 360° и больше, угол отсчитывается заново.";
+  $("plots").dataset.mul = JSON.stringify({ z, w, p, argz: rowz[1], argw: roww[1], argp: rowp[1] });
+}
+
+// ================= POW =================
+const POW_R = 1.9;
+function powSnap(p) {
+  const s = state.pow;
+  s.r = s.unit ? 1 : clamp(Math.hypot(p[0], p[1]), 0.05, 1.75);
+  s.a = Math.atan2(p[1], p[0]);
+  snapAngle();
+}
+function snapAngle() {
+  const s = state.pow;
+  if (s.k >= 2) { const step = TAU / s.k; s.a = Math.round(s.a / step) * step; }
+}
+function powers(s) {
+  const z = polar(s.r, s.a), pts = [[1, 0]];
+  for (let i = 1; i <= s.n; i++) pts.push(cmul(pts[i - 1], z));
+  return pts;
+}
+// Does the orbit close: |z| = 1 and arg z = 360°·p/q with q ≤ 30? Returns {p, q} or null.
+function closure(s) {
+  if (Math.abs(s.r - 1) > 1e-9) return null;
+  const f = ((s.a / TAU) % 1 + 1) % 1;
+  for (let q = 1; q <= 30; q++) {
+    const pp = Math.round(f * q);
+    if (Math.abs(f * q - pp) < 1e-9 * q) { const g = (x, y) => (y ? g(y, x % y) : x); const d = g(pp % q || q, q); return { p: (pp % q) / d, q: q / d }; }
+  }
+  return null;
+}
+function drawPow() {
+  const s = state.pow, f = frame(setupCanvas(cv), POW_R); lastFrame = f;
+  const { g, X, Y, S } = f;
+  grid(f); unitCircle(f);
+  const pts = powers(s), z = pts[1], cl = closure(s);
+  g.strokeStyle = "rgba(37,99,235,.55)"; g.lineWidth = 1.4; g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))));
+  g.stroke();
+  const names = s.n <= 12;
+  pts.forEach((p, i) => {
+    if (i === 0) { dot(g, X(1), Y(0), 5, "#fff", "#6b7280"); return; }
+    const last = i === s.n;
+    dot(g, X(p[0]), Y(p[1]), last ? 5 : 3.5, last ? "#dc2626" : "#2563eb");
+    const len = Math.hypot(p[0], p[1]);
+    if ((names || last) && len > 1e-9 && len < 6) {
+      const ux = p[0] / len, uy = p[1] / len;
+      label(g, i === 1 ? "z" : i, X(p[0]) + ux * 12, Y(p[1]) - uy * 12, last ? "#dc2626" : "#374151", "12px system-ui, sans-serif");
+    }
+  });
+  // z handle: white disc on top of the first point
+  dot(g, X(z[0]), Y(z[1]), 10, "rgba(255,255,255,.6)", "#2563eb");
+  handles = [{ px: X(z[0]), py: Y(z[1]), move: powSnap }];
+  const last = pts[s.n], lastLen = Math.hypot(last[0], last[1]);
+  $("out").innerHTML =
+    `<p id="o1">z = ${cnum(z[0], z[1])}, |z| = ${num(s.r, 3)}, arg z = ${num(degOf(z[0], z[1]), 1)}°</p>` +
+    `<p id="o2" class="two">z${sup(s.n)}: |z${sup(s.n)}| = ${num(lastLen, 3)}, arg = ${num(degOf(last[0], last[1]), 1)}°</p>` +
+    `<p id="o3" class="two ${cl ? "hit" : ""}">${closureText(s, cl)}</p>`;
+  $("pnv").textContent = s.n;
+  $("cap").textContent = Math.abs(s.r - 1) < 1e-9
+    ? "|z| = 1: все степени лежат на единичной окружности, каждый шаг — поворот на один и тот же угол. Выберите кратность угла и найдите, когда точки замыкаются."
+    : "|z| ≠ 1: каждый шаг поворачивает и растягивает (|z| > 1) или сжимает (|z| < 1) — точки идут по спирали. Прижмите z к единичной окружности галочкой.";
+  $("plots").dataset.pow = JSON.stringify({ pts, n: s.n, closure: cl });
+}
+function closureText(s, cl) {
+  if (!cl) return Math.abs(s.r - 1) < 1e-9 ? "Угол не равен 360°·p/q с q ≤ 30: точки не замыкаются." : "Точки не возвращаются в 1.";
+  if (cl.q === 1) return "z = 1: все степени совпадают с 1.";
+  const star = cl.p === 1 ? `правильный ${cl.q}-угольник` : `звезда {${cl.q}/${cl.p}}`;
+  return `arg z = 360°·${cl.p}/${cl.q}: z${sup(cl.q)} = 1, точки замыкаются на шаге ${cl.q} — ${star}.`;
+}
+function sup(k) { return String(k).split("").map((ch) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+ch]).join(""); }
+
+// ================= ROOTS =================
+const ROOTS_R = 2.2;
+const rootColor = (k, n, a = 1) => `hsla(${Math.round(360 * k / n)}, 70%, 42%, ${a})`;
+function rootPoints(s, phi = s.phi) {
+  const rho = Math.pow(s.r, 1 / s.n);
+  return Array.from({ length: s.n }, (_, k) => polar(rho, (phi + TAU * k) / s.n));
+}
+function drawRoots() {
+  const s = state.roots, n = s.n, f = frame(setupCanvas(cv), ROOTS_R); lastFrame = f;
+  const { g, X, Y, S } = f, rho = Math.pow(s.r, 1 / n);
+  grid(f); unitCircle(f);
+  unitCircle(f, rho, true, "rgba(37,99,235,.45)");
+  const w = polar(s.r, s.phi), roots = rootPoints(s), ghost = rootPoints(s, anchor);
+  // Ghosts: where the roots stood when w was last grabbed or the animation started.
+  // Coloured arcs: the path of each root since then; after one turn of w each is 1/n of the circle.
+  for (let k = 0; k < n; k++) {
+    const a0 = (anchor + TAU * k) / n, a1 = (s.phi + TAU * k) / n;
+    if (Math.abs(a1 - a0) > 1e-9) arc(f, rho * S, a0, a1, rootColor(k, n, 0.55), 5);
+  }
+  g.strokeStyle = "rgba(55,65,81,.35)"; g.lineWidth = 1.2; g.beginPath();
+  roots.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))));
+  g.closePath(); g.stroke();
+  const names = n <= 12;
+  for (let k = 0; k < n; k++) {
+    const q = ghost[k], moved = Math.hypot(q[0] - roots[k][0], q[1] - roots[k][1]) > 1e-6;
+    if (moved) {
+      g.strokeStyle = rootColor(k, n, 0.6); g.lineWidth = 1.5; g.beginPath(); g.arc(X(q[0]), Y(q[1]), 8, 0, TAU); g.stroke();
+      label(g, k, X(q[0]), Y(q[1]), rootColor(k, n, 0.55), "11px system-ui, sans-serif");
+    }
+  }
+  for (let k = 0; k < n; k++) {
+    const p = roots[k];
+    dot(g, X(p[0]), Y(p[1]), 9, rootColor(k, n));
+    label(g, k, X(p[0]), Y(p[1]), "#fff", "bold 12px system-ui, sans-serif");
+  }
+  // w: ray, angle mark and the draggable handle
+  g.strokeStyle = "rgba(220,38,38,.5)"; g.lineWidth = 1.4; g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(w[0]), Y(w[1])); g.stroke();
+  arc(f, 24, 0, s.phi, "rgba(220,38,38,.8)", 2.5);
+  g.fillStyle = "#fff"; g.strokeStyle = "#dc2626"; g.lineWidth = 2;
+  g.fillRect(X(w[0]) - 9, Y(w[1]) - 9, 18, 18); g.strokeRect(X(w[0]) - 9, Y(w[1]) - 9, 18, 18);
+  label(g, "w", X(w[0]), Y(w[1]), "#dc2626", "bold 13px system-ui, sans-serif");
+  handles = [{ px: X(w[0]), py: Y(w[1]), move: (pl) => {
+    s.r = clamp(Math.hypot(pl[0], pl[1]), 0.2, 2);
+    s.phi += wrapPi(Math.atan2(pl[1], pl[0]) - s.phi); // continuous: whole turns accumulate in phi
+  } }];
+
+  const sumRe = roots.reduce((a, p) => a + p[0], 0), sumIm = roots.reduce((a, p) => a + p[1], 0);
+  const turns = (s.phi - anchor) / TAU, whole = Math.round(turns);
+  $("rnv").textContent = n;
+  $("cv2Box").hidden = !s.sum; $("plots").classList.toggle("two", s.sum);
+  $("out").innerHTML =
+    `<p id="o1" class="two">|w| = ${num(s.r, 2)}, φ = ${num(s.phi / DEG, 1)}° (с учётом оборотов), радиус корней = ${num(rho, 3)}</p>` +
+    `<p id="o2" class="two">корень k: аргумент (φ + 360°·k)/${n} = ${num(s.phi / DEG / n, 1)}° + ${num(360 / n, 1)}°·k</p>` +
+    `<p id="o3" class="two">${Math.abs(turns - whole) < 1e-6 && whole !== 0
+      ? `w сделало ${whole > 0 ? "" : "−"}${Math.abs(whole)} об.: корень k стоит там, где стоял корень ${whole > 0 ? "k + " : "k − "}${Math.abs(whole)} (номера по кругу)`
+      : `оборотов w с момента отметки: ${num(turns, 2)}`}</p>` +
+    (s.sum ? `<p id="o4" class="hit">Σ корней = ${cnum(sumRe, sumIm, 3)}</p>` : "<p id=\"o4\"></p>");
+  $("cap").textContent = "Тяните w (красный квадрат). Пустые кружки — где корни стояли в начале, цветные дуги — их путь. Когда w обходит окружность один раз, каждый корень проходит 1/n окружности и встаёт на место соседнего.";
+  const cvj = $("plots");
+  cvj.dataset.roots = JSON.stringify({ roots, ghost, phi: s.phi, anchor, sum: [sumRe, sumIm], r: s.r, n });
+  if (s.sum) drawSum(roots, rho);
+}
+function drawSum(roots, rho) {
+  const n = roots.length;
+  // Centre the view on the polygon's centre so it rotates rigidly instead of drifting.
+  const pts = [[0, 0]];
+  for (const v of roots) pts.push([pts[pts.length - 1][0] + v[0], pts[pts.length - 1][1] + v[1]]);
+  const cx = pts.slice(0, n).reduce((a, p) => a + p[0], 0) / n, cy = pts.slice(0, n).reduce((a, p) => a + p[1], 0) / n;
+  const f2 = frame(setupCanvas($("cv2")), 1.35 * rho / (2 * Math.sin(Math.PI / n)), cx, cy), { g, X, Y } = f2;
+  for (let k = 0; k < n; k++) {
+    const a = pts[k], b = pts[k + 1], col = rootColor(k, n);
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 2.6;
+    g.beginPath(); g.moveTo(X(a[0]), Y(a[1])); g.lineTo(X(b[0]), Y(b[1])); g.stroke();
+    const ang = Math.atan2(Y(b[1]) - Y(a[1]), X(b[0]) - X(a[0])), hx = X(b[0]), hy = Y(b[1]);
+    g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx - 9 * Math.cos(ang - 0.4), hy - 9 * Math.sin(ang - 0.4)); g.lineTo(hx - 9 * Math.cos(ang + 0.4), hy - 9 * Math.sin(ang + 0.4)); g.closePath(); g.fill();
+    const mx = (X(a[0]) + X(b[0])) / 2, my = (Y(a[1]) + Y(b[1])) / 2;
+    // label on the outer side of the edge (the polygon is traversed counter-clockwise)
+    label(g, k, mx - 12 * Math.sin(ang), my + 12 * Math.cos(ang), col, "bold 12px system-ui, sans-serif");
+  }
+  dot(g, X(0), Y(0), 5, "#111827");
+  g.fillStyle = "#6b7280"; g.font = "12px system-ui, sans-serif";
+  g.fillText("начало = конец", 8, 16);
+}
+
+// ---------- animation: w goes once around the circle; phi is tracked continuously ----------
+function stopAnim() { if (anim) { cancelAnimationFrame(anim.raf); anim = null; $("play").textContent = "Обойти: w один раз по кругу"; } }
+function startAnim() {
+  stopAnim();
+  const s = state.roots, dur = clamp(pf("dur", 7), 0.2, 60) * 1000, phi0 = s.phi;
+  anchor = phi0; $("play").textContent = "Стоп";
+  const t0 = performance.now();
+  anim = { raf: 0 };
+  const tick = (t) => {
+    const u = Math.min(1, (t - t0) / dur);
+    s.phi = u >= 1 ? phi0 + TAU : phi0 + TAU * u;
+    render();
+    if (u < 1) anim.raf = requestAnimationFrame(tick); else { anim = null; $("play").textContent = "Обойти: w один раз по кругу"; document.body.dataset.done = "1"; }
+  };
+  document.body.dataset.done = "";
+  anim.raf = requestAnimationFrame(tick);
+}
+
+// ---------- wiring ----------
+function render() {
+  if (mode === "mul") drawMul(); else if (mode === "pow") drawPow(); else drawRoots();
+}
+$("title").textContent = { mul: "Умножение: z · w", pow: "Степени z, z², …, zⁿ", roots: "Корни уравнения zⁿ = w" }[mode];
+$("mulTbl").hidden = mode !== "mul";
+$("powControls").hidden = mode !== "pow";
+$("rootControls").hidden = mode !== "roots"; $("rootButtons").hidden = mode !== "roots";
+if (mode !== "mul") $("cv").style.touchAction = "none";
+const kk = $("kk");
+for (const [v, t] of [[0, "не привязывать"], ...Array.from({ length: 11 }, (_, i) => [i + 2, `k = ${i + 2} (${num(360 / (i + 2), 1)}°)`])]) {
+  const o = document.createElement("option"); o.value = v; o.textContent = t; kk.appendChild(o);
+}
+kk.value = String(state.pow.k >= 2 && state.pow.k <= 12 ? state.pow.k : 0);
+state.pow.k = +kk.value;
+$("pn").value = state.pow.n; $("unit").checked = state.pow.unit; $("rn").value = state.roots.n; $("sum").checked = state.roots.sum;
+if (state.pow.unit) state.pow.r = 1;
+snapAngle();
+
+$("pn").addEventListener("input", () => { state.pow.n = +$("pn").value; render(); });
+$("unit").addEventListener("input", () => { state.pow.unit = $("unit").checked; if (state.pow.unit) state.pow.r = 1; render(); });
+kk.addEventListener("input", () => { state.pow.k = +kk.value; snapAngle(); render(); });
+$("rn").addEventListener("input", () => { stopAnim(); state.roots.n = +$("rn").value; anchor = state.roots.phi; render(); });
+$("sum").addEventListener("input", () => { state.roots.sum = $("sum").checked; render(); });
+$("play").addEventListener("click", () => { if (anim) { stopAnim(); render(); } else startAnim(); });
+$("reset").addEventListener("click", () => {
+  stopAnim(); const s = state.roots; s.phi = ((s.phi % TAU) + TAU) % TAU; anchor = s.phi; render();
+});
+window.addEventListener("resize", render);
+render();
+</script>
+</body>
+</html>
