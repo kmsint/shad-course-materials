@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Условная вероятность как фильтр</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --win:#2563eb; --lose:#f59e0b; --drop:#7c3aed; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  h2 { font-size: 15px; margin: 16px 0 6px; }
+  .panel { background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  .proto label { display:flex; align-items:flex-start; gap: 8px; font-size: 14px; padding: 4px 0; cursor: pointer; }
+  .proto input { margin-top: 3px; }
+  button { font: inherit; padding: 8px 12px; min-height: 40px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  .buttons { display:flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .doors { display:grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+  .door { height: 84px; padding: 4px; border: 2px solid #9ca3af; background: #fff; color: var(--fg); border-radius: 8px 8px 4px 4px; font-weight: 600; line-height: 1.25; }
+  .door small { display:block; font-weight: 400; color: var(--muted); min-height: 1.3em; }
+  .door.picked { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+  .door.open-goat { background: #e5e7eb; }
+  .door.open-car { background: #dcfce7; border-color: #16a34a; }
+  .msg { min-height: 4.4em; font-size: 14px; }
+  .tally { font-size: 14px; font-variant-numeric: tabular-nums; min-height: 3.9em; }
+  .seg { display:flex; gap: 6px; align-items:center; flex-wrap: wrap; font-size: 14px; }
+  .seg label { display:flex; align-items:center; gap: 4px; }
+  #grid { display:flex; flex-wrap: wrap; gap: 2px; align-content: flex-start; margin: 8px 0; overflow: hidden; }
+  .cell { width: 10px; height: 10px; border-radius: 2px; background: #e5e7eb; transition: opacity .6s, background-color .3s; }
+  .cell.w { background: var(--win); }
+  .cell.l { background: var(--lose); }
+  .cell.d { background: var(--drop); }
+  .cell.d.gone { opacity: .06; }
+  .legend span { display:inline-block; margin-right: 12px; font-size: 13px; white-space: nowrap; }
+  .sw { display:inline-block; width: 11px; height: 11px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 14px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #e5e7eb; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 500; }
+  th.n, td.n { text-align: right; white-space: nowrap; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 8px; min-height: 6.6em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Три двери: что осталось после фильтра</h1>
+
+  <div class="panel proto" id="proto" role="radiogroup" aria-label="Как ведущий выбирает дверь">
+    <label><input type="radio" name="p" value="a"><span><b>а.</b> Ведущий знает, где автомобиль, и открывает дверь с козой (если таких две — любую)</span></label>
+    <label><input type="radio" name="p" value="b"><span><b>б.</b> Ведущий не знает и открывает любую из двух других дверей. Если он открыл автомобиль, раунд выбрасываем</span></label>
+    <label><input type="radio" name="p" value="c"><span><b>в.</b> Ведущий знает и открывает козью дверь с наименьшим номером</span></label>
+  </div>
+
+  <h2>Сыграйте сами</h2>
+  <div class="doors" id="doors"></div>
+  <div class="buttons">
+    <button id="stay" disabled>Остаться</button>
+    <button id="switch" disabled>Сменить</button>
+    <button id="next" class="primary" disabled>Новый раунд</button>
+  </div>
+  <div class="msg" id="msg"></div>
+  <div class="tally" id="tally"></div>
+
+  <h2>Автомат</h2>
+  <div class="seg">
+    <span>Раскрасить по стратегии:</span>
+    <label><input type="radio" name="s" value="stay"> остаться</label>
+    <label><input type="radio" name="s" value="switch" checked> сменить</label>
+  </div>
+  <div class="buttons">
+    <button id="run1k" class="primary">Сыграть 1000 раундов</button>
+    <button id="run100k">Сыграть 100 000 (без картинки)</button>
+  </div>
+  <label class="seg" id="dropBox"><input type="checkbox" id="showDrop"> показать выброшенные раунды</label>
+  <div id="grid" aria-label="Раунды: одна клетка — один раунд"></div>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--win)"></i>стратегия выиграла</span>
+    <span><i class="sw" style="background:var(--lose)"></i>проиграла</span>
+    <span id="legDrop"><i class="sw" style="background:var(--drop)"></i>выброшен</span>
+  </div>
+
+  <table>
+    <thead><tr><th>Доля побед</th><th class="n">симуляция</th><th class="n">точно</th></tr></thead>
+    <tbody>
+      <tr><td>остаться</td><td class="n" id="simStay">—</td><td class="n" id="exStay"></td></tr>
+      <tr><td>сменить</td><td class="n" id="simSwitch">—</td><td class="n" id="exSwitch"></td></tr>
+      <tr id="rowLow"><td>сменить, если открыта младшая из двух чужих дверей</td><td class="n" id="simLow">—</td><td class="n" id="exLow"></td></tr>
+      <tr id="rowHigh"><td>сменить, если открыта старшая из двух чужих дверей</td><td class="n" id="simHigh">—</td><td class="n" id="exHigh"></td></tr>
+      <tr><td>раунды, где ведущий открыл машину — выброшены</td><td class="n" id="simDrop">—</td><td class="n" id="exDrop"></td></tr>
+      <tr><td>учтено раундов</td><td class="n" id="simKept">—</td><td class="n"></td></tr>
+    </tbody>
+  </table>
+  <div class="caption" id="cap"></div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+let proto = ["a", "b", "c"].includes(qs.get("p")) ? qs.get("p") : "a";
+
+// Exact values per protocol. Win fractions are among KEPT rounds. For c, "low"/"high" refer to the
+// two doors other than the player's pick: the host opens the lowest-numbered goat door, so if he
+// opened the HIGHER one, the lower one must hide the car (switch wins for sure); if he opened the
+// lower one, the car is behind the pick or behind the higher one with equal chances.
+const EXACT = {
+  a: { stay: [1, 3], sw: [2, 3], drop: [0, 1] },
+  b: { stay: [1, 2], sw: [1, 2], drop: [1, 3] },
+  c: { stay: [1, 3], sw: [2, 3], drop: [0, 1], low: [1, 2], high: [1, 1] },
+};
+const CAPTION = {
+  a: "Ведущий выбирает дверь не наугад: если автомобиль не у вас, он обязан открыть единственную козью дверь. Поэтому «остаться» выигрывает только при верной догадке (1/3), а во всех остальных случаях выигрывает смена (2/3).",
+  b: "Раунды, где ведущий случайно открыл автомобиль, выброшены (фиолетовые): их 1/3, и все они из тех, где автомобиль был не у вас. Среди оставшихся автомобиль за вашей дверью и за другой закрытой одинаково часто: 1/2 и 1/2.",
+  c: "Общая картина та же, что в варианте а (1/3 и 2/3), но если смотреть, какую именно дверь открыли, смена выигрывает с вероятностью 1/2 или 1. Открыл старшую из двух чужих дверей — значит, младшая с автомобилем.",
+};
+
+const fr = ([n, d]) => (d === 1 ? String(n) : `${n}/${d}`);
+const val = ([n, d]) => (n / d).toFixed(3).replace(".", ",");
+const pct = (x) => (x * 100).toFixed(1).replace(".", ",") + "%";
+const rnd = (n) => Math.floor(Math.random() * n);
+
+// One round. The player's pick is uniform; for protocol c the pick matters (lowest goat door
+// among the other two), so it is not fixed.
+function host(p, car, pick) {
+  const others = [0, 1, 2].filter((d) => d !== pick);
+  if (p === "b") return others[rnd(2)];
+  const goats = others.filter((d) => d !== car);
+  return p === "c" ? goats[0] : goats[rnd(goats.length)];
+}
+function round(p) {
+  const car = rnd(3), pick = rnd(3), opened = host(p, car, pick);
+  if (opened === car) return { drop: true };
+  const rest = [0, 1, 2].find((d) => d !== pick && d !== opened);
+  const others = [0, 1, 2].filter((d) => d !== pick);
+  return { drop: false, stay: pick === car, sw: rest === car, low: opened === others[0] };
+}
+
+/* ---------- manual play ---------- */
+const doorsEl = $("doors");
+const doorBtns = [0, 1, 2].map((i) => {
+  const b = document.createElement("button");
+  b.className = "door"; b.dataset.door = i;
+  doorsEl.appendChild(b);
+  b.onclick = () => pickDoor(i);
+  return b;
+});
+let man, tally;
+function resetManual() {
+  tally = { stay: [0, 0], sw: [0, 0], drop: 0 };
+  newRound(); drawTally();
+}
+function newRound() {
+  man = { phase: 0, car: rnd(3), pick: null, opened: null };
+  doorBtns.forEach((b, i) => { b.className = "door"; b.innerHTML = `${i + 1}<small>закрыта</small>`; b.disabled = false; delete b.dataset.state; });
+  $("stay").disabled = $("switch").disabled = $("next").disabled = true;
+  $("msg").textContent = "Выберите дверь. За одной из трёх автомобиль.";
+}
+function reveal(i, extra) {
+  const car = man.car === i;
+  doorBtns[i].classList.add(car ? "open-car" : "open-goat");
+  doorBtns[i].innerHTML = `${i + 1}<small>${car ? "автомобиль" : "коза"}${extra || ""}</small>`;
+}
+function pickDoor(i) {
+  if (man.phase !== 0) return;
+  man.pick = i; man.phase = 1;
+  man.opened = host(proto, man.car, i);
+  doorBtns[i].classList.add("picked");
+  doorBtns[i].innerHTML = `${i + 1}<small>ваш выбор</small>`;
+  reveal(man.opened, " (открыта)");
+  man.pickedCar = man.car === i;
+  if (man.opened === man.car) { // protocol b only: the round is inconsistent with "host showed a goat"
+    tally.drop++; man.phase = 2;
+    doorBtns.forEach((b) => (b.disabled = true));
+    $("next").disabled = false;
+    $("msg").textContent = `Ведущий открыл дверь ${man.opened + 1} — и там автомобиль. Мы рассматриваем только раунды, где показана коза, поэтому этот раунд выброшен и не засчитан.`;
+  } else {
+    doorBtns.forEach((b) => (b.disabled = true));
+    $("stay").disabled = $("switch").disabled = false;
+    $("msg").textContent = `Ведущий открыл дверь ${man.opened + 1}: там коза. Остаться с дверью ${i + 1} или сменить на оставшуюся?`;
+  }
+  drawTally();
+}
+function choose(change) {
+  if (man.phase !== 1) return;
+  man.phase = 2;
+  const final = change ? [0, 1, 2].find((d) => d !== man.pick && d !== man.opened) : man.pick;
+  const win = final === man.car;
+  const t = tally[change ? "sw" : "stay"]; t[1]++; t[0] += win;
+  man.final = final; man.win = win; man.changed = change;
+  [0, 1, 2].forEach((d) => { if (d !== man.opened) reveal(d, d === man.pick ? " (ваш выбор)" : ""); });
+  $("stay").disabled = $("switch").disabled = true; $("next").disabled = false;
+  $("msg").textContent = `${change ? "Вы сменили" : "Вы остались"}: итоговая дверь ${final + 1}. Автомобиль был за дверью ${man.car + 1}. ${win ? "Победа!" : "Не повезло."}`;
+  $("msg").dataset.win = win ? "1" : "0";
+  drawTally();
+}
+function drawTally() {
+  $("tally").innerHTML = `Остались: выиграно <b>${tally.stay[0]}</b> из <b>${tally.stay[1]}</b><br>` +
+    `Сменили: выиграно <b>${tally.sw[0]}</b> из <b>${tally.sw[1]}</b><br>` +
+    `Раундов выброшено: <b>${tally.drop}</b>`;
+  $("tally").dataset.stay = tally.stay.join("/"); $("tally").dataset.sw = tally.sw.join("/");
+}
+$("stay").onclick = () => choose(false);
+$("switch").onclick = () => choose(true);
+$("next").onclick = newRound;
+
+/* ---------- automatic runs ---------- */
+const CELL = 10, GAP = 2, GRID_N = 1000;
+function layoutGrid() {
+  // Reserve the height of a full 1000-cell grid so the page does not jump when it fills.
+  const w = $("grid").clientWidth, cols = Math.max(1, Math.floor((w + GAP) / (CELL + GAP)));
+  $("grid").style.height = Math.ceil(GRID_N / cols) * (CELL + GAP) - GAP + "px";
+}
+let lastCells = [];
+function drawGrid() {
+  const strat = document.querySelector("input[name=s]:checked").value === "stay" ? "stay" : "sw";
+  const show = $("showDrop").checked;
+  const g = $("grid"); g.textContent = "";
+  const frag = document.createDocumentFragment();
+  for (const r of lastCells) {
+    const c = document.createElement("i");
+    c.className = "cell " + (r.drop ? "d" + (show ? "" : " gone") : r[strat] ? "w" : "l");
+    frag.appendChild(c);
+  }
+  g.appendChild(frag);
+}
+function run(n, withGrid) {
+  let kept = 0, drop = 0, stay = 0, sw = 0, low = 0, lowWin = 0, high = 0, highWin = 0;
+  const cells = [];
+  for (let i = 0; i < n; i++) {
+    const r = round(proto);
+    if (withGrid && i < GRID_N) cells.push(r);
+    if (r.drop) { drop++; continue; }
+    kept++; stay += r.stay; sw += r.sw;
+    if (r.low) { low++; lowWin += r.sw; } else { high++; highWin += r.sw; }
+  }
+  const f = (a, b) => (b ? val([a, b]) : "—");
+  $("simStay").textContent = f(stay, kept);
+  $("simSwitch").textContent = f(sw, kept);
+  $("simLow").textContent = f(lowWin, low);
+  $("simHigh").textContent = f(highWin, high);
+  $("simDrop").textContent = `${drop} из ${n} (${val([drop, n])})`;
+  $("simKept").textContent = String(kept);
+  if (withGrid) { lastCells = cells; drawGrid(); }
+  else { lastCells = []; $("grid").textContent = ""; }
+}
+$("run1k").onclick = () => run(1000, true);
+$("run100k").onclick = () => run(100000, false);
+document.querySelectorAll("input[name=s]").forEach((e) => (e.onchange = drawGrid));
+$("showDrop").onchange = () => { // toggling re-colours existing cells; the fade is the visible "filtering"
+  document.querySelectorAll(".cell.d").forEach((c) => c.classList.toggle("gone", !$("showDrop").checked));
+};
+
+/* ---------- protocol switch ---------- */
+function applyProto() {
+  const ex = EXACT[proto];
+  $("exStay").textContent = `${fr(ex.stay)} ≈ ${val(ex.stay)}`;
+  $("exSwitch").textContent = `${fr(ex.sw)} ≈ ${val(ex.sw)}`;
+  $("exDrop").textContent = ex.drop[0] === 0 ? "0" : `${fr(ex.drop)} ≈ ${val(ex.drop)}`;
+  $("exLow").textContent = ex.low ? `${fr(ex.low)}` : "";
+  $("exHigh").textContent = ex.high ? `${fr(ex.high)}` : "";
+  $("rowLow").hidden = $("rowHigh").hidden = proto !== "c";
+  const hasDrop = proto === "b";
+  $("dropBox").hidden = $("legDrop").hidden = !hasDrop;
+  $("showDrop").checked = false;
+  for (const id of ["simStay", "simSwitch", "simLow", "simHigh", "simDrop", "simKept"]) $(id).textContent = "—";
+  lastCells = []; $("grid").textContent = "";
+  $("cap").textContent = CAPTION[proto];
+  document.querySelector(`input[name=p][value=${proto}]`).checked = true;
+  resetManual();
+}
+document.querySelectorAll("input[name=p]").forEach((e) => (e.onchange = () => { proto = e.value; applyProto(); }));
+window.addEventListener("resize", layoutGrid);
+layoutGrid(); applyProto();
+</script>
+</body>
+</html>
