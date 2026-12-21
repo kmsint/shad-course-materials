@@ -540,13 +540,16 @@ function renderCircle() {
   const en = ext(nrm), eq = ext(quad);
   const mark = (ex) => ex.flat ? [] : [ex.hiK, (ex.hiK + N / 2) % N, ex.loK, (ex.loK + N / 2) % N].map((k, i) => ({ k, hi: i < 2 }));
   $("plots").hidden = false;
-  drawPlot($("pl1"), "|Ax| при x = (cos θ, sin θ)", nrm, 0, Math.max(0.5, 1.12 * en.hi), en, mark(en), vlines, thetaDeg);
-  const M = Math.max(0.5, 1.15 * Math.max(Math.abs(eq.hi), Math.abs(eq.lo)));
-  drawPlot($("pl2"), "xᵀAx", quad, -M, M, eq, mark(eq), vlines, thetaDeg);
-
+  // Numbers (tick labels, |Ax| and xᵀAx at the current angle, extremes) only for the matrices printed in
+  // the lesson texts. Elsewhere the range is up to ±5, so a student could read off the answer of the
+  // Rayleigh quiz (lesson 15.5) or of the norm tasks (15.6) from the axes; the shapes and markers stay.
   const reveal = TEXT_EXAMPLES.some((t) => t.every((v, i) => Math.abs(v - m[i]) < 1e-9));
-  const lines = [`<p>x = (${num(x[0])}; ${num(x[1])})<br>Ax = (${num(Ax[0])}; ${num(Ax[1])})</p>`,
-    `<p><b>|Ax| = ${num(len(Ax))}</b><br><b>xᵀAx = ${num(x[0] * Ax[0] + x[1] * Ax[1])}</b></p>`];
+  drawPlot($("pl1"), "|Ax| при x = (cos θ, sin θ)", nrm, 0, Math.max(0.5, 1.12 * en.hi), en, mark(en), vlines, thetaDeg, reveal);
+  const M = Math.max(0.5, 1.15 * Math.max(Math.abs(eq.hi), Math.abs(eq.lo)));
+  drawPlot($("pl2"), "xᵀAx", quad, -M, M, eq, mark(eq), vlines, thetaDeg, reveal);
+
+  const lines = [`<p>x = (${num(x[0])}; ${num(x[1])})<br>Ax = (${num(Ax[0])}; ${num(Ax[1])})</p>`];
+  if (reveal) lines.push(`<p><b>|Ax| = ${num(len(Ax))}</b><br><b>xᵀAx = ${num(x[0] * Ax[0] + x[1] * Ax[1])}</b></p>`);
   if (reveal) {
     const at = (k) => `${num(k * 360 / N, 1)}°`;
     lines.push(`<p>По графикам при θ от 0° до 360°:<br>max |Ax| = ${num(en.hi)} (θ ≈ ${at(en.hiK)}), min |Ax| = ${num(en.lo)} (θ ≈ ${at(en.loK)})<br>max xᵀAx = ${num(eq.hi)}, min xᵀAx = ${num(eq.lo)}</p>`);
@@ -571,13 +574,14 @@ function renderCircle() {
 
 // A curve over theta in [0, 360]: values `ys` at N + 1 points, current angle as a vertical line,
 // extreme points as dots, optional overlay lines (angle, colour).
-function drawPlot(c, title, ys, y0, y1, ex, marks, vlines, thDeg) {
+function drawPlot(c, title, ys, y0, y1, ex, marks, vlines, thDeg, labels) {
+  c.dataset.labels = labels ? "1" : "0";   // lets the check see whether numbers were drawn
   const { g, w, h } = setupCanvas(c), L = 34, T = 16, Rr = 8, Bt = 18, N = ys.length - 1;
   const X = (d) => L + (w - L - Rr) * d / 360, Y = (v) => T + (h - T - Bt) * (1 - (v - y0) / (y1 - y0));
   g.clearRect(0, 0, w, h);
   g.font = "11px system-ui, sans-serif"; g.fillStyle = "#6b7280"; g.strokeStyle = "#e5e7eb"; g.lineWidth = 1;
-  for (const d of [0, 90, 180, 270, 360]) { g.beginPath(); g.moveTo(X(d), T); g.lineTo(X(d), h - Bt); g.stroke(); g.fillText(`${d}°`, Math.min(X(d) - 8, w - 26), h - 4); }
-  g.strokeStyle = "#9ca3af"; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - Rr, Y(0)); g.stroke(); g.fillText("0", 18, Y(0) + 4);
+  for (const d of [0, 90, 180, 270, 360]) { g.beginPath(); g.moveTo(X(d), T); g.lineTo(X(d), h - Bt); g.stroke(); if (labels) g.fillText(`${d}°`, Math.min(X(d) - 8, w - 26), h - 4); }
+  g.strokeStyle = "#9ca3af"; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - Rr, Y(0)); g.stroke(); if (labels) g.fillText("0", 18, Y(0) + 4);
   g.fillStyle = "#374151"; g.fillText(title, L, 11);
   g.lineWidth = 1.5; g.setLineDash([5, 4]);
   for (const [d, col] of vlines) { g.strokeStyle = col; g.globalAlpha = 0.6; g.beginPath(); g.moveTo(X(d), T); g.lineTo(X(d), h - Bt); g.stroke(); }
