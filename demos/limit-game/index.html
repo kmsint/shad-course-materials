@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Игра в предел</title>
+<style>
+  :root { --fg:#1f2430; --muted:#6b7280; --accent:#2563eb; --bad:#dc2626; --good:#16a34a; --eps:#ea580c; --bg:#ffffff; --panel:#f5f7fb; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; background: var(--panel); padding: 10px 12px; border-radius: 8px; }
+  label { display:block; font-size: 14px; }
+  label b { display:inline-block; min-width: 4.4em; font-variant-numeric: tabular-nums; }
+  select, input[type=range], input[type=number] { width: 100%; font: inherit; }
+  input[type=range] { height: 28px; }
+  .check { display:flex; align-items:center; gap:6px; }
+  .check input { width: 18px; height: 18px; margin: 0; }
+  button { font: inherit; padding: 5px 10px; border: 1px solid var(--accent); background: #fff; color: var(--accent); border-radius: 6px; cursor: pointer; }
+  button[aria-pressed=true] { background: var(--accent); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  .row { display:flex; flex-wrap:wrap; gap: 8px; align-items:center; margin: 8px 0 0; }
+  .canvas-box { position: relative; width: 100%; height: 250px; margin-top: 10px; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; }
+  .canvas-box.small { height: 120px; }
+  canvas { display:block; width: 100%; height: 100%; touch-action: none; }
+  .legend { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .legend span { display:inline-block; margin-right: 12px; white-space: nowrap; }
+  .dot { display:inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
+  .sw { display:inline-block; width: 16px; height: 8px; vertical-align: middle; margin-right: 4px; }
+  .out { margin-top: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .out .l1 { min-height: 2.9em; }
+  .out .l2 { min-height: 2.9em; color: var(--muted); }
+  .skeptic { margin-top: 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid #e5e7eb; }
+  .skeptic .res { margin-top: 6px; min-height: 5.8em; font-size: 14px; }
+  .res.win { color: var(--good); }
+  .res.lose { color: var(--bad); }
+  .nrow { display:flex; align-items:center; gap: 8px; }
+  .nrow input[type=number] { width: 9em; padding: 4px 6px; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 6px; min-height: 2.8em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<section id="seq">
+  <h1>Игра в предел: ε против N</h1>
+  <div class="controls">
+    <label>Последовательность <select id="sp"></select></label>
+    <label>Погрешность ε (ход скептика): <b id="sev"></b><input id="ses" type="range"></label>
+    <label>Кандидат в предел a: <b id="sav"></b><input id="sas" type="range" min="-2000" max="2000" step="10"></label>
+  </div>
+  <div class="canvas-box"><canvas id="sc"></canvas></div>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--accent)"></i>в коридоре</span>
+    <span><i class="dot" style="background:var(--bad)"></i>вне коридора</span>
+    <span><i class="sw" style="background:rgba(234,88,12,.25)"></i>коридор a ± ε</span>
+    <span><i class="sw" style="background:var(--good);height:3px"></i>N(ε)</span>
+  </div>
+  <div class="out">
+    <div class="l1" id="sl1"></div>
+    <div class="l2" id="sl2"></div>
+  </div>
+  <div class="skeptic">
+    <div class="nrow"><label for="sn">Ваш ход: номер N</label><input id="sn" type="number" inputmode="numeric" min="1" max="1000000000" step="1" value="10"></div>
+    <div class="res" id="sres"></div>
+  </div>
+  <div class="note">Потяните картинку: по вертикали — a, по горизонтали — ваш N. Масштаб по вертикали подстраивается под ε.</div>
+</section>
+
+<section id="func" hidden>
+  <h1>ε против δ</h1>
+  <div class="controls">
+    <label>Функция <select id="fp"></select></label>
+    <label>Погрешность ε: <b id="fev"></b><input id="fes" type="range"></label>
+    <label>Точка a: <b id="fav"></b><input id="fas" type="range" step="0.01"></label>
+    <label>Значение L: <b id="flv"></b><input id="fls" type="range" step="0.01" min="-3" max="12"></label>
+    <label>Ваше δ: <b id="fdv"></b><input id="fds" type="range" min="0" max="90" step="1"></label>
+  </div>
+  <div class="row">
+    <button id="flim" type="button">L = предел</button>
+    <label class="check"><input id="fshift" type="checkbox">сдвинуть значение f(a)</label>
+  </div>
+  <div class="canvas-box"><canvas id="fc"></canvas></div>
+  <div class="legend">
+    <span><i class="sw" style="background:rgba(234,88,12,.25)"></i>полоса L ± ε</span>
+    <span><i class="sw" style="background:rgba(22,163,74,.25)"></i>наибольшее δ</span>
+    <span><i class="sw" style="background:transparent;border:1px dashed var(--accent)"></i>ваше δ</span>
+  </div>
+  <div class="out">
+    <div class="l1" id="fl1"></div>
+    <div class="l2" id="fl2"></div>
+  </div>
+  <div class="skeptic"><div class="res" id="fres"></div></div>
+  <div class="row">
+    <span style="font-size:14px">График δ:</span>
+    <button id="cha" type="button" aria-pressed="true">от точки a</button>
+    <button id="che" type="button" aria-pressed="false">от погрешности ε</button>
+  </div>
+  <div class="canvas-box small"><canvas id="dc"></canvas></div>
+  <div class="note" id="fnote"></div>
+</section>
+
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const mode = qs.get("mode") === "func" ? "func" : "seq";
+$(mode).hidden = false;
+if (mode === "func") $("seq").hidden = true;
+
+/* ---------- shared helpers ---------- */
+function setupCanvas(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+const SUB = "₀₁₂₃₄₅₆₇₈₉", SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const digits = (n, tbl) => String(n).split("").map((c) => (c === "-" ? "⁻" : tbl[+c])).join("");
+function fmt(x, sig = 3) {
+  if (!Number.isFinite(x)) return x > 0 ? "∞" : "−∞";
+  if (x === 0) return "0";
+  const ax = Math.abs(x);
+  if (ax >= 1e6 || ax < 1e-6) {
+    const e = Math.floor(Math.log10(ax)), m = x / Math.pow(10, e);
+    return String(parseFloat(m.toPrecision(sig))).replace(".", ",").replace("-", "−") + "·10" + digits(e, SUP);
+  }
+  return String(parseFloat(x.toPrecision(sig))).replace(".", ",").replace("-", "−");
+}
+const fmtInt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+// A term index is {n, log10}: n is the exact integer when it fits, null when it is astronomically big
+// (1/ln n needs n ≈ e^(1/ε)); log10 is then all we ever compute, so nothing loops up to e^1000.
+const idx = (n) => ({ n, log10: Math.log10(n) });
+// Below x = 20 (n < 5·10^8) floor(e^x) is exact in doubles (error ~1e-7); above it the integer part is not
+// trustworthy, so only the decimal exponent is reported.
+const EXACT_X = 20;
+const bigIdx = (x) => (x < EXACT_X ? idx(Math.ceil(Math.exp(x))) : { n: null, log10: x / Math.LN10 });
+function fmtIdx(i) {
+  if (i.n !== null) return fmtInt(i.n);
+  const e = Math.floor(i.log10), m = Math.pow(10, i.log10 - e);
+  return "≈ " + fmt(m, 2) + "·10" + digits(e, SUP);
+}
+// ε grid: 3, 2, 1, 0.7, 0.5, 0.3, ... 0.001, kept as integers scaled by S so every comparison below is exact.
+const S = 100000;
+const EPS_GRID = [];
+for (const [e, ms] of [[0, [3, 2, 1]], [1, [7, 5, 3, 2, 1]], [2, [7, 5, 3, 2, 1]], [3, [7, 5, 3, 2, 1]]])
+  for (const m of ms) EPS_GRID.push(e === 0 ? m * S : m * S / Math.pow(10, e));
+const nearestGrid = (E) => { let b = 0; EPS_GRID.forEach((v, i) => { if (Math.abs(Math.log(v / E)) < Math.abs(Math.log(EPS_GRID[b] / E))) b = i; }); return b; };
+const numParam = (k) => { const v = parseFloat(qs.get(k)); return Number.isFinite(v) ? v : null; };
+
+/* =====================================================================
+   SEQUENCE MODE
+   Everything is in units scaled by S: a = A/S, ε = E/S (integers), so "<" versus "≤" at the
+   corridor border is decided exactly, not by floating point.
+   N(ε) = 1 + (last n with |a_n − a| ≥ ε). The corridor is open: a term ON the border is outside.
+   ===================================================================== */
+const BS = BigInt(S);
+// |p/q − A/S| ≥ E/S  <=>  |p·S − A·q| ≥ E·q, in BigInt (n² and n·S overflow doubles).
+function escRat(p, q, A, E) {
+  const l = p * BS - BigInt(A) * q;
+  return (l < 0n ? -l : l) >= BigInt(E) * q;
+}
+const par = (n) => (n % 2 === 0 ? 1n : -1n);
+// Scan forward to the first escaping term >= m. Every no-N case has escapes within ~1100 terms
+// (d − ε ≥ 0.001 on our grids), so the bound is a guard, not a limit; it throws instead of lying.
+function scanFrom(esc, m) {
+  for (let n = m; n < m + 600000; n++) if (esc(n)) return idx(n);
+  throw new Error("no escaping term found");
+}
+// One entry per preset. analyze(A,E) returns {finite, N, escFrom(m)}; esc(n,A,E) is the exact membership test.
+const SEQS = {
+  inv: { name: "1/n", n0: 1, lim: 0, term: (n) => 1 / n,
+    esc: (n, A, E) => escRat(1n, BigInt(n), A, E),
+    analyze(A, E) {
+      // Values 1/n decrease to 0. Corridor (a−ε; a+ε). Inside <=> 1/n < a+ε and 1/n > a−ε.
+      if (A + E <= 0) return { finite: false, escFrom: (m) => idx(m) };           // all terms above the corridor
+      if (A - E > 0) { const k = Math.ceil(S / (A - E)); return { finite: false, escFrom: (m) => idx(Math.max(m, k)) }; } // tail dips below it
+      return { finite: true, N: idx(Math.floor(S / (A + E)) + 1) };                // 1/n < a+ε <=> n > S/(A+E); lower border never reached
+    } },
+  alt: { name: "(−1)ⁿ/n", n0: 1, lim: 0, term: (n) => (n % 2 ? -1 : 1) / n,
+    esc: (n, A, E) => escRat(par(n), BigInt(n), A, E),
+    analyze(A, E) {
+      const esc = (n) => SEQS.alt.esc(n, A, E);
+      // |a| >= ε: the limit 0 is on or outside the border and the terms keep coming back out (tie: the odd or even half stays outside).
+      if (Math.abs(A) >= E) return { finite: false, escFrom: (m) => scanFrom(esc, m) };
+      // |a| < ε: even terms (+1/n) escape iff 1/n >= a+ε, odd terms (−1/n) iff 1/n >= ε−a.
+      const me = Math.floor(S / (A + E)), mo = Math.floor(S / (E - A));
+      const le = me % 2 === 0 ? me : me - 1, lo = mo % 2 === 1 ? mo : mo - 1;
+      const last = Math.max(le >= 2 ? le : 0, lo >= 1 ? lo : 0);
+      return { finite: true, N: idx(last + 1) };
+    } },
+  sinn: { name: "sin n / n", n0: 1, lim: 0, term: (n) => Math.sin(n) / n,
+    esc: (n, A, E) => Math.abs(Math.sin(n) / n - A / S) >= E / S,
+    analyze(A, E) {
+      const esc = (n) => SEQS.sinn.esc(n, A, E);
+      // Terms are not monotone, so N is NOT found by looking at a finite window and hoping.
+      // Rigorous bound: |sin n / n| <= 1/n. If |a| < ε then for every n > S/(ε−|a|) we have
+      // |a_n − a| <= 1/n + |a| < ε, so no term past B can escape and scanning 1..B−1 is exhaustive.
+      // If |a| >= ε the tail cannot stay inside: |a|>ε means the terms (→0) end up farther than ε from a,
+      // and |a|=ε means the terms with sin n of the "wrong" sign (infinitely many) stay outside.
+      if (Math.abs(A) >= E) return { finite: false, escFrom: (m) => scanFrom(esc, m) };
+      const B = Math.floor(S / (E - Math.abs(A))) + 1;
+      let last = 0;
+      for (let n = 1; n < B; n++) if (esc(n)) last = n;
+      return { finite: true, N: idx(last + 1) };
+    } },
+  invln: { name: "1/ln n (n ≥ 2)", n0: 2, lim: 0, term: (n) => 1 / Math.log(n),
+    esc: (n, A, E) => Math.abs(1 / Math.log(n) - A / S) >= E / S,
+    analyze(A, E) {
+      // 1/ln n decreases to 0. 1/ln n < hi <=> n > e^(1/hi): the index is only ever handled through x = 1/hi,
+      // so even e^1000 is just a number x/ln 10 = 434.3 (decimal exponent), never a loop.
+      const hi = (A + E) / S, lo = (A - E) / S;
+      if (hi <= 0) return { finite: false, escFrom: (m) => idx(m) };
+      if (lo > 0) { const x = 1 / lo; return { finite: false, escFrom: (m) => (SEQS.invln.esc(m, A, E) ? idx(m) : bigIdx(x)) }; }
+      const x = 1 / hi;
+      return { finite: true, N: x < EXACT_X ? idx(Math.max(2, Math.floor(Math.exp(x)) + 1)) : { n: null, log10: x / Math.LN10 } };
+    } },
+  pm1: { name: "(−1)ⁿ", n0: 1, lim: null, term: (n) => (n % 2 ? -1 : 1),
+    esc: (n, A, E) => escRat(par(n), 1n, A, E),
+    analyze(A, E) {
+      // Only the values +1 and −1 occur, so a whole parity class either stays inside or stays outside forever.
+      const esc = (n) => SEQS.pm1.esc(n, A, E);
+      if (!esc(1) && !esc(2)) return { finite: true, N: idx(1) };
+      return { finite: false, escFrom: (m) => scanFrom(esc, m) };
+    } },
+  sq: { name: "n²", n0: 1, lim: null, term: (n) => n * n,
+    esc: (n, A, E) => escRat(BigInt(n) * BigInt(n), 1n, A, E),
+    analyze(A, E) { return { finite: false, escFrom: (m) => scanFrom((n) => SEQS.sq.esc(n, A, E), m) }; } },
+};
+const SEQ_ORDER = ["inv", "alt", "sinn", "invln", "pm1", "sq"];
+const MIN_H = { pm1: 1.4, sq: 10 };   // vertical half-range so that the ±1 jumps / the growth of n² stay visible
+const CHART_N = 5000;                 // N beyond this is "off the chart": the x-axis would hide the corridor's shape
+
+let ss = { p: "inv", A: 0, E: 10000, un: 10 };
+let sdrag = null;
+
+function seqModel() {
+  const sp = SEQS[ss.p], an = sp.analyze(ss.A, ss.E);
+  const m = { sp, an, A: ss.A, E: ss.E };
+  // The last escaping term is N−1 by definition of N; for an astronomically big N it is "about N".
+  m.lastEsc = !an.finite ? null : an.N.n === null ? an.N : an.N.n > sp.n0 ? idx(an.N.n - 1) : null;
+  const un = Math.max(sp.n0, ss.un);
+  m.un = un;
+  if (an.finite) {
+    m.win = an.N.n !== null && un >= an.N.n;
+    m.skep = m.win ? null : m.lastEsc;
+  } else {
+    m.win = false;
+    m.skep = an.escFrom(un);
+  }
+  m.onChart = !an.finite || (an.N.n !== null && an.N.n <= CHART_N);
+  m.xmax = an.finite ? (m.onChart ? Math.max(24, Math.ceil(an.N.n * 1.3)) : 60) : Math.min(8000, Math.max(60, Math.ceil(un * 1.5)));
+  const c = sp.lim === null ? 0 : sp.lim * S;
+  m.c = c / S;
+  m.H = Math.max(3 * ss.E, Math.abs(ss.A - c) + 2 * ss.E, (MIN_H[ss.p] || 0) * S) / S;
+  if (!m.onChart) {   // N is beyond the axis: zoom out until the first terms show how far the sequence still is from the corridor
+    for (let n = sp.n0; n <= m.xmax; n++) m.H = Math.max(m.H, 1.1 * Math.abs(sp.term(n) - m.c));
+  }
+  return m;
+}
+
+function seqText(m) {
+  const { an, sp } = m, a = ss.A / S, e = ss.E / S;
+  const l1 = $("sl1"), l2 = $("sl2");
+  if (an.finite) {
+    l1.innerHTML = `N(ε) = <b id="nval" data-state="finite" data-n="${an.N.n === null ? "big" : an.N.n}" data-log10="${an.N.log10.toFixed(3)}">${fmtIdx(an.N)}</b> — наименьший номер, с которого <b>все</b> члены лежат в коридоре.`;
+    if (an.N.n === null) l2.textContent = "Это далеко за краем любого графика: " + fmtIdx(an.N) + " членов придётся пропустить. Предел существует, но до него «ползти» очень долго.";
+    else if (m.lastEsc) {
+      const k = m.lastEsc.n;
+      l2.innerHTML = `Последний член вне коридора: n = <b id="lastesc" data-n="${k}">${fmtInt(k)}</b>, его значение ${fmt(sp.term(k), 4)}. Дальше — только внутри.`;
+    } else l2.innerHTML = `<span id="lastesc" data-n="0">Вне коридора нет ни одного члена.</span>`;
+  } else {
+    l1.innerHTML = `<span id="nval" data-state="none">Такого N нет:</span> сколько ни уходи по последовательности, снова встречаются члены вне коридора.`;
+    const L = sp.lim;
+    let why;
+    if (ss.p === "pm1") why = "Члены прыгают между −1 и 1, и хотя бы один из двух уровней отстоит от a не меньше чем на ε.";
+    else if (ss.p === "sq") why = "Члены растут без границы и рано или поздно выходят за любой коридор.";
+    else if (Math.abs(ss.A - L * S) === ss.E) why = "Предел лежит ровно на границе коридора. Коридор открытый, и бесконечно много членов остаются снаружи.";
+    else why = `Члены идут к ${fmt(L)}, а это дальше чем на ε от a = ${fmt(a)}: в коридор они не попадут.`;
+    l2.textContent = why;
+  }
+  const un = $("sres"); const k = m.skep;
+  un.className = "res";
+  if (m.win) {
+    un.className = "res win"; un.dataset.state = "win"; un.dataset.k = "";
+    un.textContent = `Вы выиграли: начиная с номера ${fmtInt(m.un)} все члены лежат в коридоре. Наименьший подходящий N — ${fmtIdx(an.N)}; любой больший тоже годится.`;
+  } else if (k) {
+    un.className = "res lose"; un.dataset.state = "lose"; un.dataset.k = k.n === null ? "big" : k.n;
+    if (k.n !== null) {
+      const v = sp.term(k.n);
+      un.textContent = `Скептик выигрывает: член с номером ${fmtInt(k.n)} (это не меньше вашего N = ${fmtInt(m.un)}) равен ${fmt(v, 4)}, его расстояние до a равно ${fmt(Math.abs(v - a), 4)} ≥ ε = ${fmt(e)}. Он вне коридора.`;
+    } else {
+      un.textContent = `Скептик выигрывает: член с номером ${fmtIdx(k)} (дальше вашего N = ${fmtInt(m.un)}) лежит на границе коридора или за ней, расстояние до a не меньше ε = ${fmt(e)}.`;
+    }
+  } else { un.dataset.state = "none"; un.textContent = ""; }
+}
+
+function seqDraw(m) {
+  const { g, w, h } = setupCanvas($("sc"));
+  const sp = m.sp, A = m.A, E = m.E, a = A / S, e = E / S;
+  const view = sdrag ? sdrag.view : { c: m.c, H: m.H, xmax: m.xmax };
+  const pad = { l: 8, r: 52, t: 8, b: 20 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const X = (n) => pad.l + pw * n / view.xmax;
+  const Y = (v) => pad.t + ph * (1 - (v - (view.c - view.H)) / (2 * view.H));
+  m.view = view; m.geom = { pad, pw, ph };
+  g.clearRect(0, 0, w, h);
+  // corridor
+  g.fillStyle = "rgba(234,88,12,.16)";
+  const yt = Math.max(pad.t, Y(a + e)), yb = Math.min(pad.t + ph, Y(a - e));
+  if (yb > yt) g.fillRect(pad.l, yt, pw, yb - yt);
+  g.strokeStyle = "#ea580c"; g.lineWidth = 1.2; g.setLineDash([5, 4]);
+  for (const v of [a + e, a - e]) { const y = Y(v); if (y >= pad.t && y <= pad.t + ph) { g.beginPath(); g.moveTo(pad.l, y); g.lineTo(pad.l + pw, y); g.stroke(); } }
+  g.setLineDash([]);
+  g.strokeStyle = "#9a3412"; g.lineWidth = 1;
+  if (Y(a) >= pad.t && Y(a) <= pad.t + ph) { g.beginPath(); g.moveTo(pad.l, Y(a)); g.lineTo(pad.l + pw, Y(a)); g.stroke(); }
+  g.font = "11px system-ui"; g.fillStyle = "#9a3412"; g.textAlign = "left";
+  const lab = (v, t) => { const y = Y(v); if (y > pad.t + 6 && y < pad.t + ph - 2) g.fillText(t, pad.l + pw + 4, y + 4); };
+  lab(a + e, "a+ε"); lab(a - e, "a−ε"); lab(a, "a");
+  // axis
+  g.fillStyle = "#6b7280"; g.textAlign = "center";
+  for (const t of [0, 0.5, 1]) g.fillText(fmtInt(Math.round(view.xmax * t)), Math.min(Math.max(X(view.xmax * t), 14), w - pad.r - 8), h - 6);
+  g.textAlign = "left"; g.fillText("n", pad.l + pw + 4, h - 6);
+  // N marker
+  const fin = m.an.finite && m.an.N.n !== null && m.an.N.n <= view.xmax;
+  if (fin) {
+    g.strokeStyle = "#16a34a"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(m.an.N.n), pad.t); g.lineTo(X(m.an.N.n), pad.t + ph); g.stroke();
+    g.fillStyle = "#16a34a"; g.textAlign = m.an.N.n > view.xmax * 0.8 ? "right" : "left";
+    g.fillText("N = " + fmtInt(m.an.N.n), X(m.an.N.n) + (g.textAlign === "left" ? 4 : -4), pad.t + 11);
+  }
+  // user N marker
+  if (m.un <= view.xmax) {
+    g.strokeStyle = "#2563eb"; g.lineWidth = 1.5; g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(X(m.un), pad.t); g.lineTo(X(m.un), pad.t + ph); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "#2563eb"; g.textAlign = m.un > view.xmax * 0.8 ? "right" : "left";
+    g.fillText("ваш N", X(m.un) + (g.textAlign === "left" ? 4 : -4), pad.t + ph - 5);
+  }
+  // terms
+  const dense = view.xmax > 400, r = dense ? 1.6 : 3;
+  for (let n = sp.n0; n <= view.xmax; n++) {
+    const v = sp.term(n), out = sp.esc(n, A, E), x = X(n);
+    g.fillStyle = out ? "#dc2626" : "#2563eb";
+    const y = Y(v);
+    if (y < pad.t) { g.fillRect(x - 1.2, pad.t, 2.4, 3); continue; }
+    if (y > pad.t + ph) { g.fillRect(x - 1.2, pad.t + ph - 3, 2.4, 3); continue; }
+    g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+  }
+  // highlight: last escaping term, or the skeptic's counterexample
+  const ring = (k, col) => {
+    if (k.n === null || k.n > view.xmax) return;
+    const y = Math.min(Math.max(Y(sp.term(k.n)), pad.t + 3), pad.t + ph - 3);
+    g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(X(k.n), y, 7, 0, 6.2832); g.stroke();
+  };
+  if (m.lastEsc) ring(m.lastEsc, "#dc2626");
+  if (m.skep && !m.an.finite) ring(m.skep, "#7c2d12");
+  if (m.an.finite && !m.onChart) {
+    g.fillStyle = "#16a34a"; g.textAlign = "right";
+    g.fillText("N ≈ " + fmtIdx(m.an.N).replace("≈ ", "") + " →", pad.l + pw - 4, pad.t + 12);
+    g.textAlign = "left";
+  }
+  if (!m.an.finite && m.skep && m.skep.n !== null && m.skep.n > view.xmax) {
+    g.fillStyle = "#7c2d12"; g.textAlign = "right";
+    g.fillText("вне коридора и дальше: n = " + fmtInt(m.skep.n) + " →", pad.l + pw - 4, pad.t + 12);
+  }
+}
+
+function seqRender() {
+  const m = seqModel(); window.__m = m;
+  $("sev").textContent = fmt(ss.E / S);
+  $("sav").textContent = fmt(ss.A / S);
+  seqText(m); seqDraw(m);
+  return m;
+}
+function seqInit() {
+  for (const k of SEQ_ORDER) { const o = document.createElement("option"); o.value = k; o.textContent = SEQS[k].name; $("sp").appendChild(o); }
+  const p = qs.get("p"); if (SEQS[p]) ss.p = p;
+  const sl = $("ses"); sl.min = 0; sl.max = EPS_GRID.length - 1; sl.step = 1;
+  const eps = numParam("eps"); ss.E = eps !== null && eps > 0 ? Math.min(3 * S, Math.max(1, Math.round(eps * S))) : EPS_GRID[nearestGrid(0.1 * S)];
+  sl.value = nearestGrid(ss.E);
+  const a = numParam("a"); // A must stay an exact integer (BigInt below): round in thousandths first, multiply by an integer after.
+  ss.A = a !== null ? Math.max(-2000, Math.min(2000, Math.round(a * 1000))) * 100 : (SEQS[ss.p].lim || 0) * S;
+  const n = numParam("N"); if (n !== null) ss.un = Math.max(1, Math.min(1e9, Math.round(n)));
+  $("sp").value = ss.p; $("sas").value = Math.round(ss.A / 100); $("sn").value = ss.un;
+  $("sp").onchange = () => { ss.p = $("sp").value; ss.A = (SEQS[ss.p].lim || 0) * S; $("sas").value = Math.round(ss.A / 100); seqRender(); };
+  sl.oninput = () => { ss.E = EPS_GRID[+sl.value]; seqRender(); };
+  $("sas").oninput = () => { ss.A = +$("sas").value * 100; seqRender(); };
+  $("sn").oninput = () => { const v = parseInt($("sn").value, 10); if (Number.isFinite(v)) { ss.un = Math.max(1, Math.min(1e9, v)); seqRender(); } };
+  const cv = $("sc");
+  cv.addEventListener("pointerdown", (ev) => {
+    const m = window.__m, r = cv.getBoundingClientRect();
+    sdrag = { x0: ev.clientX, y0: ev.clientY, axis: null, view: m.view, geom: m.geom, left: r.left, top: r.top };
+    cv.setPointerCapture(ev.pointerId);
+  });
+  cv.addEventListener("pointermove", (ev) => {
+    if (!sdrag) return;
+    const d = sdrag;
+    if (!d.axis) { const dx = Math.abs(ev.clientX - d.x0), dy = Math.abs(ev.clientY - d.y0); if (Math.max(dx, dy) < 6) return; d.axis = dx > dy ? "x" : "y"; }
+    const { pad, pw, ph } = d.geom;
+    if (d.axis === "y") {
+      const py = ev.clientY - d.top, v = d.view.c + d.view.H - (py - pad.t) / ph * 2 * d.view.H;
+      const ai = Math.max(-2000, Math.min(2000, Math.round(v * 100) * 10));
+      ss.A = ai * 100; $("sas").value = ai;
+    } else {
+      const px = ev.clientX - d.left, n = Math.round((px - pad.l) / pw * d.view.xmax);
+      ss.un = Math.max(SEQS[ss.p].n0, Math.min(1e9, n)); $("sn").value = ss.un;
+    }
+    seqRender();
+  });
+  const end = () => { if (sdrag) { sdrag = null; seqRender(); } };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  window.addEventListener("resize", seqRender);
+  seqRender();
+}
+
+/* =====================================================================
+   FUNCTION MODE
+   For a candidate limit L and ε the "bad" set is {x : |f(x) − L| ≥ ε}, a union of closed intervals
+   computed in closed form per function. The largest δ is the distance from a to the nearest bad point
+   other than a itself (f(a) does not matter): for every δ <= that distance, 0 < |x−a| < δ stays out of the
+   bad set (the neighbourhood is open), and for a larger δ it hits it. Distance 0 means "no δ exists".
+   ===================================================================== */
+const TOL = 1e-9;   // float slack when a lies exactly on a border of the bad set (ties like |f(a) − L| = ε)
+const INF = Infinity;
+const FUNCS = {
+  lin: { name: "3x + 1", f: (x) => 3 * x + 1, lim: (a) => 3 * a + 1, a: [-3, 3], a0: 1,
+    // |3x+1−L| >= ε  <=>  x <= (L−ε−1)/3 or x >= (L+ε−1)/3
+    bad: (L, e) => [[-INF, (L - e - 1) / 3], [(L + e - 1) / 3, INF]] },
+  sq: { name: "x²", f: (x) => x * x, lim: (a) => a * a, a: [-3, 3], a0: 1,
+    // x² >= L+ε  <=>  |x| >= √(L+ε) (everything when L+ε <= 0);  x² <= L−ε  <=>  |x| <= √(L−ε) (when L−ε >= 0)
+    bad: (L, e) => {
+      const out = [];
+      if (L + e <= 0) out.push([-INF, INF]); else { const p = Math.sqrt(L + e); out.push([-INF, -p], [p, INF]); }
+      if (L - e >= 0) { const q = Math.sqrt(L - e); out.push([-q, q]); }
+      return out;
+    } },
+  inv: { name: "1/x (x > 0)", f: (x) => 1 / x, lim: (a) => 1 / a, a: [0.1, 4], a0: 1, domainMin: 0,
+    // 1/x >= L+ε  <=>  0 < x <= 1/(L+ε) (all x>0 when L+ε <= 0);  1/x <= L−ε  <=>  x >= 1/(L−ε) (only when L−ε > 0)
+    bad: (L, e) => {
+      const out = [];
+      if (L + e <= 0) out.push([0, INF]); else out.push([0, 1 / (L + e)]);
+      if (L - e > 0) out.push([1 / (L - e), INF]);
+      return out;
+    } },
+  jump: { name: "знак x (скачок в 0)", f: (x) => Math.sign(x), lim: (a) => (a > 0 ? 1 : a < 0 ? -1 : null), a: [-3, 3], a0: 0.5,
+    // f = −1 for x<0, 0 at 0, +1 for x>0: each of the three pieces is either all bad or all good
+    bad: (L, e) => {
+      const out = [];
+      if (Math.abs(-1 - L) >= e - TOL) out.push([-INF, 0]);
+      if (Math.abs(L) >= e - TOL) out.push([0, 0]);
+      if (Math.abs(1 - L) >= e - TOL) out.push([0, INF]);
+      return out;
+    } },
+  sinx: { name: "sin(1/x) в точке 0", f: (x) => Math.sin(1 / x), lim: () => null, a: [0, 0], a0: 0, special: true },
+};
+const FUNC_ORDER = ["lin", "sq", "inv", "jump", "sinx"];
+// Largest δ: Infinity (any), 0 (none) or a positive number.
+function deltaStar(fn, a, L, e) {
+  if (fn.special) return e <= 1 + Math.abs(L) + TOL ? 0 : INF;   // sin(1/x) takes the values 1 and −1 arbitrarily close to 0
+  let best = INF;
+  for (const [l, r] of fn.bad(L, e)) {
+    if (l === r) { if (Math.abs(l - a) > TOL) best = Math.min(best, Math.abs(l - a)); continue; }   // a lone bad point; a itself is excluded
+    if (a >= l - TOL && a <= r + TOL) return 0;
+    best = Math.min(best, a < l ? l - a : a - r);
+  }
+  return best;
+}
+// A bad point strictly inside (a−δ; a+δ), x ≠ a, or null.
+function badPoint(fn, a, L, e, d) {
+  if (fn.special) {
+    const t = 1 / d, k = Math.max(0, Math.floor((t - Math.PI / 2) / (2 * Math.PI)) + 1);
+    const top = Math.abs(1 - L) >= e - TOL;
+    const x = 1 / ((top ? Math.PI / 2 : 3 * Math.PI / 2) + 2 * Math.PI * k);
+    return Math.abs(Math.abs(Math.sin(1 / x) - L) ) >= e - TOL ? x : null;
+  }
+  for (const [l, r] of fn.bad(L, e)) {
+    const lo = Math.max(l, a - d), hi = Math.min(r, a + d);
+    if (lo > hi) continue;
+    let x = null;
+    if (a >= l && a <= r) x = (a + d / 2 <= r && a + d / 2 >= l) ? a + d / 2 : (a - d / 2 >= l && a - d / 2 <= r ? a - d / 2 : null);
+    else x = a < l ? l : r;                  // nearest point of the interval, at distance δ* < δ
+    if (x === null || Math.abs(x - a) < 1e-12 || Math.abs(x - a) >= d) x = (lo + hi) / 2;
+    if (Math.abs(x - a) < 1e-12 || Math.abs(x - a) >= d || !Number.isFinite(x)) continue;
+    if (fn.domainMin !== undefined && x <= fn.domainMin) continue;
+    return x;
+  }
+  return null;
+}
+
+let fs = { f: "lin", a: 1, L: 4, E: 30000, du: 0.1, follow: true, shift: false, chart: "a" };
+let fdrag = null;
+const dFromIdx = (i) => Math.pow(10, -4 + i / 20);
+const idxFromD = (d) => Math.max(0, Math.min(90, Math.round((Math.log10(d) + 4) * 20)));
+
+function funcModel() {
+  const fn = FUNCS[fs.f], e = fs.E / S;
+  const lim = fn.lim(fs.a);
+  if (fs.follow && lim !== null) fs.L = lim;
+  const L = fs.L;
+  const ds = deltaStar(fn, fs.a, L, e);
+  const du = fs.du;
+  const m = { fn, e, L, lim, ds, du };
+  m.win = ds === INF || du <= ds * (1 + 1e-12);
+  m.bad = m.win ? null : badPoint(fn, fs.a, L, e, du);
+  const fa = fn.special ? 0 : fn.f(fs.a);
+  m.fa = fa;
+  // Window: ±2.2 largest δ, so the green strip always fills the same share of the picture;
+  // with no δ (or any δ) the window follows the student's δ, zooming in on the point.
+  m.Wx = 2.2 * (ds > 0 && ds < INF ? ds : ds === INF ? Math.max(du, 1) : du);
+  // jump / sin(1/x): keep the values −1 and 1 in view so the student sees them leave a thin band
+  const far = fs.f === "jump" ? Math.max(Math.abs(-1 - L), Math.abs(1 - L)) : fs.f === "sinx" ? 1 + Math.abs(L) : 0;
+  m.Hy = Math.max(2.2 * e, 1.15 * Math.abs(fa - L), 1.15 * far);
+  return m;
+}
+
+function funcText(m) {
+  const { fn, e, L, ds, du } = m, a = fs.a;
+  $("fl1").innerHTML = `Полоса: от ${fmt(L - e)} до ${fmt(L + e)}` + (m.lim !== null ? ` (L = ${fmt(L)}; предел в точке ${fmt(a)} равен ${fmt(m.lim)}).` : ".");
+  if (ds === INF) $("fl2").innerHTML = `<b id="dval" data-state="any">Любое δ годится:</b> при таких L и ε график на всей области лежит в полосе.`;
+  else if (ds === 0) $("fl2").innerHTML = `<b id="dval" data-state="none">Такого δ нет:</b> как близко к a ни подойди, найдётся x, где график вне полосы.`;
+  else $("fl2").innerHTML = `Наибольшее δ = <b id="dval" data-state="finite" data-delta="${ds.toPrecision(10)}">${fmt(ds, 3)}</b>. Любое меньшее тоже годится.`;
+  const r = $("fres"); r.className = "res";
+  if (m.win) {
+    r.className = "res win"; r.dataset.state = "win"; r.dataset.x = "";
+    r.textContent = `Вы выиграли: при δ = ${fmt(du)} все x с 0 < |x − ${fs.f === "sinx" ? "0" : "a"}| < δ дают f(x) внутри полосы.`;
+  } else if (m.bad !== null) {
+    const x = m.bad, fx = fn.f(x);
+    r.className = "res lose"; r.dataset.state = "lose"; r.dataset.x = String(x); r.dataset.fx = String(fx);
+    r.textContent = `Скептик выигрывает: x = ${fmt(x, 4)} лежит ближе к a чем на δ = ${fmt(du)} (|x − a| = ${fmt(Math.abs(x - a), 3)}), но f(x) = ${fmt(fx, 4)} — вне полосы.`;
+  } else { r.dataset.state = "?"; r.textContent = "Не удалось подобрать точку-свидетеля."; }
+  $("fnote").textContent = fs.f === "sinx"
+    ? "Слева и справа от 0 график бесконечно часто доходит до 1 и до −1 — в любом сколь угодно узком окне. Поэтому узкая полоса вокруг любого L не ловит график ни при каком δ."
+    : "На графике δ значение L берётся равным пределу в каждой точке (для графика от ε — ваше текущее L). Когда предела нет, график обрывается, это «нет δ».";
+}
+
+function funcDraw(m) {
+  const { g, w, h } = setupCanvas($("fc"));
+  const fn = m.fn, a = fs.a, e = m.e, L = m.L;
+  const view = fdrag ? fdrag.view : { cx: a, Wx: m.Wx, Hy: m.Hy, cy: L };
+  const pad = { l: 40, r: 8, t: 8, b: 20 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const X = (x) => pad.l + pw * (x - (view.cx - view.Wx)) / (2 * view.Wx);
+  const Y = (y) => pad.t + ph * (1 - (y - (view.cy - view.Hy)) / (2 * view.Hy));
+  m.view = view; m.geom = { pad, pw, ph };
+  g.clearRect(0, 0, w, h);
+  g.save(); g.beginPath(); g.rect(pad.l, pad.t, pw, ph); g.clip();
+  // user's δ strip, largest δ strip, ε-band
+  const strip = (d, fill, dash) => {
+    const x0 = Math.max(pad.l, X(a - d)), x1 = Math.min(pad.l + pw, X(a + d));
+    if (fill) { g.fillStyle = fill; g.fillRect(x0, pad.t, x1 - x0, ph); }
+    if (dash) { g.strokeStyle = "#2563eb"; g.lineWidth = 1.5; g.setLineDash([4, 3]); for (const xx of [X(a - d), X(a + d)]) { g.beginPath(); g.moveTo(xx, pad.t); g.lineTo(xx, pad.t + ph); g.stroke(); } g.setLineDash([]); }
+  };
+  if (m.ds > 0 && m.ds < INF) strip(m.ds, "rgba(22,163,74,.16)", false);
+  g.fillStyle = "rgba(234,88,12,.16)"; g.fillRect(pad.l, Y(L + e), pw, Y(L - e) - Y(L + e));
+  g.strokeStyle = "#ea580c"; g.lineWidth = 1.2; g.setLineDash([5, 4]);
+  for (const v of [L + e, L - e]) { g.beginPath(); g.moveTo(pad.l, Y(v)); g.lineTo(pad.l + pw, Y(v)); g.stroke(); }
+  g.setLineDash([]);
+  strip(m.du, null, true);
+  if (m.ds > 0 && m.ds < INF) { g.strokeStyle = "#16a34a"; g.lineWidth = 1.5; for (const xx of [X(a - m.ds), X(a + m.ds)]) { g.beginPath(); g.moveTo(xx, pad.t); g.lineTo(xx, pad.t + ph); g.stroke(); } }
+  g.strokeStyle = "#9ca3af"; g.lineWidth = 1; g.beginPath(); g.moveTo(X(a), pad.t); g.lineTo(X(a), pad.t + ph); g.stroke();
+  // graph
+  g.strokeStyle = "#2563eb"; g.lineWidth = 2.2; g.lineJoin = "round";
+  const x0 = view.cx - view.Wx, x1 = view.cx + view.Wx;
+  if (fs.f === "jump") {
+    const seg = (xa, xb, y) => { if (xb > xa) { g.beginPath(); g.moveTo(X(xa), Y(y)); g.lineTo(X(xb), Y(y)); g.stroke(); } };
+    seg(x0, Math.min(0, x1), -1); seg(Math.max(0, x0), x1, 1);
+  } else if (fs.f === "sinx") {
+    const xs = [];
+    for (let i = 0; i <= 2400; i++) { const x = x0 + (x1 - x0) * i / 2400; if (x !== 0) xs.push(x); }
+    const t0 = 1 / Math.max(Math.abs(x0), Math.abs(x1));
+    for (let j = 0; j < 4000; j++) { const t = t0 + j * 0.2; xs.push(1 / t, -1 / t); }
+    xs.sort((p, q) => p - q);
+    for (const side of [(x) => x < 0, (x) => x > 0]) {
+      g.beginPath(); let first = true;
+      for (const x of xs) { if (!side(x) || x < x0 || x > x1) continue; const px = X(x), py = Y(Math.sin(1 / x)); if (first) { g.moveTo(px, py); first = false; } else g.lineTo(px, py); }
+      g.stroke();
+    }
+  } else {
+    g.beginPath(); let first = true;
+    for (let i = 0; i <= 500; i++) {
+      const x = x0 + (x1 - x0) * i / 500;
+      if (fn.domainMin !== undefined && x <= fn.domainMin) { first = true; continue; }
+      const px = X(x), py = Y(fn.f(x));
+      if (first) { g.moveTo(px, py); first = false; } else g.lineTo(px, py);
+    }
+    g.stroke();
+  }
+  // the point (a, f(a)) and the optional "f(a) is something else" marker
+  if (fs.f !== "sinx") {
+    const fa = m.fa;
+    g.fillStyle = "#fff"; g.strokeStyle = "#2563eb"; g.lineWidth = 2;
+    if (fs.f === "jump") { if (a === 0) { g.beginPath(); g.arc(X(0), Y(0), 4, 0, 6.2832); g.fillStyle = "#2563eb"; g.fill(); } }
+    else if (fs.shift && m.lim !== null) {
+      g.beginPath(); g.arc(X(a), Y(fa), 4.5, 0, 6.2832); g.fill(); g.stroke();
+      const ys = L + 1.8 * e;   // an arbitrary other value: the limit does not care
+      g.fillStyle = "#7c3aed"; g.beginPath(); g.arc(X(a), Y(ys), 4.5, 0, 6.2832); g.fill();
+    } else { g.beginPath(); g.arc(X(a), Y(fa), 4.5, 0, 6.2832); g.fillStyle = "#2563eb"; g.fill(); }
+  }
+  // skeptic's witness
+  if (m.bad !== null) {
+    const fx = fn.f(m.bad), py = Math.min(Math.max(Y(fx), pad.t + 5), pad.t + ph - 5);
+    g.strokeStyle = "#dc2626"; g.lineWidth = 2; g.beginPath(); g.arc(X(m.bad), py, 6, 0, 6.2832); g.stroke();
+  }
+  g.restore();
+  g.font = "11px system-ui"; g.fillStyle = "#9a3412"; g.textAlign = "right";
+  g.fillText("L+ε", pad.l - 4, Y(L + e) + 4); g.fillText("L−ε", pad.l - 4, Y(L - e) + 4);
+  g.fillStyle = "#6b7280"; g.textAlign = "center";
+  g.fillText(fs.f === "sinx" ? "0" : "a = " + fmt(a), Math.min(Math.max(X(a), pad.l + 24), pad.l + pw - 24), h - 6);
+  g.textAlign = "left"; g.fillText(fmt(view.cx - view.Wx, 3), pad.l, h - 6);
+  g.textAlign = "right"; g.fillText(fmt(view.cx + view.Wx, 3), pad.l + pw, h - 6);
+}
+
+function funcChart(m) {
+  const { g, w, h } = setupCanvas($("dc"));
+  const fn = m.fn, pad = { l: 36, r: 8, t: 8, b: 18 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  const LO = -4, HI = 1;                              // log10 δ range of the vertical axis
+  const Yd = (d) => pad.t + ph * (1 - (Math.log10(Math.max(d, 1e-12)) - LO) / (HI - LO));
+  g.clearRect(0, 0, w, h);
+  g.font = "11px system-ui"; g.fillStyle = "#6b7280"; g.textAlign = "right";
+  for (let p = LO; p <= HI; p += 1) { const y = Yd(Math.pow(10, p)); g.strokeStyle = "#eef0f4"; g.lineWidth = 1; g.beginPath(); g.moveTo(pad.l, y); g.lineTo(pad.l + pw, y); g.stroke(); g.fillText("10" + digits(p, SUP), pad.l - 4, y + 4); }
+  const byA = fs.chart === "a" && !fn.special;
+  const xr = byA ? [fn.a[0], fn.a[1]] : [Math.log10(0.001), Math.log10(3)];
+  const Xc = (v) => pad.l + pw * (v - xr[0]) / (xr[1] - xr[0]);
+  const val = (v) => {
+    if (byA) { const lim = fn.lim(v); return lim === null ? 0 : deltaStar(fn, v, lim, m.e); }
+    return deltaStar(fn, fs.a, m.L, Math.pow(10, v));
+  };
+  g.strokeStyle = "#2563eb"; g.lineWidth = 2; g.beginPath(); let pen = false;
+  const K = 240;
+  for (let i = 0; i <= K; i++) {
+    const v = xr[0] + (xr[1] - xr[0]) * i / K, dd = val(v);
+    if (dd === 0) { pen = false; continue; }
+    const y = Yd(dd === INF ? Math.pow(10, HI) : dd);
+    if (!pen) { g.moveTo(Xc(v), y); pen = true; } else g.lineTo(Xc(v), y);
+  }
+  g.stroke();
+  // places with "no δ": red ticks on the bottom edge
+  g.fillStyle = "#dc2626";
+  for (let i = 0; i <= K; i++) { const v = xr[0] + (xr[1] - xr[0]) * i / K; if (val(v) === 0) g.fillRect(Xc(v) - 1, pad.t + ph - 4, 2.5, 4); }
+  // current point
+  const cur = byA ? fs.a : Math.log10(m.e);
+  const cd = byA ? (m.lim === null ? 0 : deltaStar(fn, fs.a, m.lim, m.e)) : m.ds;
+  g.fillStyle = "#16a34a"; g.beginPath(); g.arc(Xc(cur), cd === 0 ? pad.t + ph - 2 : Yd(cd === INF ? Math.pow(10, HI) : cd), 4.5, 0, 6.2832); g.fill();
+  g.fillStyle = "#6b7280"; g.textAlign = "center";
+  if (byA) { for (const t of [fn.a[0], (fn.a[0] + fn.a[1]) / 2, fn.a[1]]) g.fillText(fmt(t, 2), Math.min(Math.max(Xc(t), pad.l + 8), pad.l + pw - 8), h - 4); g.textAlign = "left"; g.fillText("a →  δ", pad.l + 4, pad.t + 9); }
+  else { for (const t of [0.001, 0.01, 0.1, 1]) g.fillText(fmt(t), Xc(Math.log10(t)), h - 4); g.textAlign = "left"; g.fillText("ε →  δ", pad.l + 4, pad.t + 9); }
+}
+
+function funcRender() {
+  const m = funcModel(); window.__m = m;
+  const fn = m.fn;
+  $("fev").textContent = fmt(fs.E / S); $("fav").textContent = fn.special ? "0" : fmt(fs.a);
+  $("flv").textContent = fmt(fs.L); $("fdv").textContent = fmt(fs.du, 3);
+  $("fls").value = fs.L; $("fas").value = fs.a; $("fds").value = idxFromD(fs.du);
+  $("fas").disabled = !!fn.special; $("flim").disabled = fn.lim(fs.a) === null;
+  $("fshift").disabled = fs.f === "jump" || fs.f === "sinx" || m.lim === null;
+  $("cha").disabled = !!fn.special;
+  if (fn.special && fs.chart === "a") fs.chart = "e";
+  $("cha").setAttribute("aria-pressed", fs.chart === "a"); $("che").setAttribute("aria-pressed", fs.chart === "e");
+  funcText(m); funcDraw(m); funcChart(m);
+}
+function funcInit() {
+  for (const k of FUNC_ORDER) { const o = document.createElement("option"); o.value = k; o.textContent = FUNCS[k].name; $("fp").appendChild(o); }
+  const f = qs.get("f"); if (FUNCS[f]) fs.f = f;
+  const fn = () => FUNCS[fs.f];
+  const sl = $("fes"); sl.min = 0; sl.max = EPS_GRID.length - 1; sl.step = 1;
+  const applyRange = () => { $("fas").min = fn().a[0]; $("fas").max = fn().a[1]; };
+  const eps = numParam("eps"); fs.E = eps !== null && eps > 0 ? Math.min(3 * S, Math.max(1, Math.round(eps * S))) : 30000;
+  sl.value = nearestGrid(fs.E);
+  applyRange();
+  const a = numParam("a"); fs.a = a !== null ? Math.max(fn().a[0], Math.min(fn().a[1], Math.round(a * 100) / 100)) : fn().a0;
+  const L = numParam("L"); if (L !== null) { fs.L = Math.round(L * 100) / 100; fs.follow = false; }
+  else if (fn().lim(fs.a) === null) { fs.L = fs.f === "sinx" ? 0 : 1; fs.follow = false; }
+  const d = numParam("d"); fs.du = d !== null && d > 0 ? dFromIdx(idxFromD(d)) : 0.1;
+  if (qs.get("shift") === "1") fs.shift = true;
+  $("fp").value = fs.f; $("fshift").checked = fs.shift;
+  $("fp").onchange = () => {
+    fs.f = $("fp").value; applyRange(); fs.a = fn().a0; fs.follow = true;
+    if (fn().lim(fs.a) === null) { fs.L = fs.f === "sinx" ? 0 : 1; fs.follow = false; }
+    funcRender();
+  };
+  sl.oninput = () => { fs.E = EPS_GRID[+sl.value]; funcRender(); };
+  $("fas").oninput = () => { fs.a = Math.round(+$("fas").value * 100) / 100; funcRender(); };
+  $("fls").oninput = () => { fs.L = Math.round(+$("fls").value * 100) / 100; fs.follow = false; funcRender(); };
+  $("fds").oninput = () => { fs.du = dFromIdx(+$("fds").value); funcRender(); };
+  $("flim").onclick = () => { fs.follow = true; funcRender(); };
+  $("fshift").onchange = () => { fs.shift = $("fshift").checked; funcRender(); };
+  $("cha").onclick = () => { fs.chart = "a"; funcRender(); };
+  $("che").onclick = () => { fs.chart = "e"; funcRender(); };
+  const cv = $("fc");
+  cv.addEventListener("pointerdown", (ev) => {
+    if (fn().special) return;
+    const m = window.__m, r = cv.getBoundingClientRect();
+    fdrag = { view: m.view, geom: m.geom, left: r.left }; cv.setPointerCapture(ev.pointerId);
+    cv.dispatchEvent(new PointerEvent("pointermove", { clientX: ev.clientX, clientY: ev.clientY }));
+  });
+  cv.addEventListener("pointermove", (ev) => {
+    if (!fdrag) return;
+    const { pad, pw } = fdrag.geom, v = fdrag.view;
+    const x = v.cx - v.Wx + (ev.clientX - fdrag.left - pad.l) / pw * 2 * v.Wx;
+    fs.a = Math.max(fn().a[0], Math.min(fn().a[1], Math.round(x * 100) / 100));
+    funcRender();
+  });
+  const end = () => { if (fdrag) { fdrag = null; funcRender(); } };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  window.addEventListener("resize", funcRender);
+  funcRender();
+}
+
+if (mode === "seq") seqInit(); else funcInit();
+</script>
+</body>
+</html>
