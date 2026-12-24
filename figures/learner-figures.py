@@ -78,17 +78,17 @@ def maps():
     ys = lambda n: [95 + (i - (n - 1) / 2) * 36 for i in range(n)]
     b = []
     for k, (title, note, n, m, f) in enumerate(panels):
-        left, right, mid = k * 200 + 50, k * 200 + 150, k * 200 + 100
+        left, right, mid = k * 130 + 18, k * 130 + 112, k * 130 + 65
         b += [text(left, 20, "A", 15, GREY), text(right, 20, "B", 15, GREY)]
         ya, yb = ys(n), ys(m)
         for i, j in enumerate(f):
-            d = math.hypot(100, yb[j] - ya[i])
-            ux, uy = 100 / d, (yb[j] - ya[i]) / d
+            d = math.hypot(94, yb[j] - ya[i])
+            ux, uy = 94 / d, (yb[j] - ya[i]) / d
             b.append(arrow((left + ux * 9, ya[i] + uy * 9), (right - ux * 11, yb[j] - uy * 11), BLUE, 2))
         b += [dot((left, y), GREY, 9) for y in ya]
         b += [circle((right, y), 9, EDGE, 2, GREY if j in f else "#ffffff") for j, y in enumerate(yb)]
         b += [text(mid, 195, title, 16, INK, weight="600"), text(mid, 217, note, 14, GREY)]
-    save("02-math-language/02-sets-maps/04-maps", "arrows", 600, 235, b)
+    save("02-math-language/02-sets-maps/04-maps", "arrows", 390, 235, b)
 
 
 def windmill():
